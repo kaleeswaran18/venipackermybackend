@@ -70,12 +70,20 @@ const isWeekEndDate = (date, weekEndDate) => {
 // =========================
 
 
+
 const createEmployeeAttendance = async (data, userId) => {
   const session = await mongoose.startSession();
   let result;
 
+  console.log("\n========== ATTENDANCE API START ==========");
+  console.log("User ID:", userId);
+  console.log("Request Date:", data?.date);
+  console.log("Locations Count:", data?.locations?.length);
+
   try {
     await session.withTransaction(async () => {
+
+      console.log("\n[1] TRANSACTION STARTED");
 
       const {
         date,
@@ -95,6 +103,10 @@ const createEmployeeAttendance = async (data, userId) => {
         weekEndDate,
       } = getWeekRange(date);
 
+      console.log("[2] WEEK RANGE");
+      console.log("Week Start:", weekStartDate);
+      console.log("Week End:", weekEndDate);
+
       // Find existing weekly attendance
       let attendance =
         await EmployeeAttendance.findOne({
@@ -102,8 +114,15 @@ const createEmployeeAttendance = async (data, userId) => {
           weekEndDate,
         }).session(session);
 
+      console.log("[3] WEEKLY ATTENDANCE SEARCH");
+      console.log("Attendance Found:", !!attendance);
+      console.log("Attendance ID:", attendance?._id);
+
       // If weekly document doesn't exist, create it
       if (!attendance) {
+
+        console.log("[4] CREATING NEW WEEKLY DOCUMENT");
+
         attendance =
           (await EmployeeAttendance.create(
             [{
@@ -113,9 +132,10 @@ const createEmployeeAttendance = async (data, userId) => {
             }],
             { session }
           ))[0];
+
+        console.log("New Attendance ID:", attendance._id);
       }
 
-      // Employees whose Saturday attendance is completed
       const salaryProcessingEmployees = [];
 
       // =========================
@@ -123,14 +143,20 @@ const createEmployeeAttendance = async (data, userId) => {
       // =========================
 
       for (const locationData of locations) {
+
         const {
           locationId,
           employees,
         } = locationData;
 
-        // Check location
+        console.log("\n[5] PROCESSING LOCATION");
+        console.log("Location ID:", locationId);
+        console.log("Employees Count:", employees?.length);
+
         const location =
           await Location.findById(locationId).session(session);
+
+        console.log("Location Found:", !!location);
 
         if (!location) {
           throw new Error("Location not found");
@@ -140,10 +166,10 @@ const createEmployeeAttendance = async (data, userId) => {
           !employees ||
           !Array.isArray(employees)
         ) {
+          console.log("Employees array missing. Skipping location.");
           continue;
         }
 
-        // Find location inside weekly document
         let locationEntry =
           attendance.locations.find(
             (item) =>
@@ -151,8 +177,15 @@ const createEmployeeAttendance = async (data, userId) => {
               locationId.toString()
           );
 
-        // Create location if not exists
+        console.log(
+          "Location Entry Found:",
+          !!locationEntry
+        );
+
         if (!locationEntry) {
+
+          console.log("Creating Location Entry");
+
           attendance.locations.push({
             locationId,
             employees: [],
@@ -169,15 +202,22 @@ const createEmployeeAttendance = async (data, userId) => {
         // =========================
 
         for (const employeeData of employees) {
+
           const {
             employeeId,
             name,
             day,
           } = employeeData;
 
-          // Check employee
+          console.log("\n[6] PROCESSING EMPLOYEE");
+          console.log("Employee ID:", employeeId);
+          console.log("Employee Name:", name);
+          console.log("Day Data:", JSON.stringify(day));
+
           const employee =
             await Employee.findById(employeeId).session(session);
+
+          console.log("Employee Found:", !!employee);
 
           if (!employee) {
             throw new Error(
@@ -185,7 +225,6 @@ const createEmployeeAttendance = async (data, userId) => {
             );
           }
 
-          // Find employee inside location
           let employeeEntry =
             locationEntry.employees.find(
               (item) =>
@@ -193,12 +232,18 @@ const createEmployeeAttendance = async (data, userId) => {
                 employeeId.toString()
             );
 
-          // Create employee if not exists
+          console.log(
+            "Employee Entry Found:",
+            !!employeeEntry
+          );
+
           if (!employeeEntry) {
+
+            console.log("Creating Employee Entry");
+
             locationEntry.employees.push({
               employeeId,
-              name:
-                name || employee.name,
+              name: name || employee.name,
               days: [],
             });
 
@@ -212,22 +257,31 @@ const createEmployeeAttendance = async (data, userId) => {
           // CHECK DUPLICATE DAY
           // =========================
 
+          console.log("\n[7] CHECKING EXISTING DAY");
+
           const existingDay =
             employeeEntry.days.find(
               (item) =>
-                new Date(item.date)
-                  .toDateString() ===
-                new Date(day.date)
-                  .toDateString()
+                new Date(item.date).toDateString() ===
+                new Date(day.date).toDateString()
             );
+
+          console.log("Existing Day Found:", !!existingDay);
+
+          if (existingDay) {
+            console.log(
+              "Existing Day Before Update:",
+              existingDay.toObject
+                ? existingDay.toObject()
+                : existingDay
+            );
+          }
 
           let createdDay;
 
           if (existingDay) {
 
-            // =========================
-            // UPDATE EXISTING ATTENDANCE
-            // =========================
+            console.log("\n[8] UPDATING EXISTING ATTENDANCE");
 
             if (day.status !== undefined)
               existingDay.status = day.status;
@@ -252,11 +306,16 @@ const createEmployeeAttendance = async (data, userId) => {
 
             createdDay = existingDay;
 
+            console.log(
+              "Updated Attendance Data:",
+              createdDay.toObject
+                ? createdDay.toObject()
+                : createdDay
+            );
+
           } else {
 
-            // =========================
-            // ADD DAILY ATTENDANCE
-            // =========================
+            console.log("\n[8] CREATING NEW DAILY ATTENDANCE");
 
             employeeEntry.days.push({
               date: day.date,
@@ -307,26 +366,37 @@ const createEmployeeAttendance = async (data, userId) => {
                 day.remark || null,
             });
 
-            // =========================
-            // GET CREATED DAY
-            // =========================
-
             createdDay =
               employeeEntry.days[
                 employeeEntry.days.length - 1
               ];
+
+            console.log(
+              "Created Attendance Data:",
+              createdDay.toObject
+                ? createdDay.toObject()
+                : createdDay
+            );
           }
 
           // =========================
-          // QUEUE WEEKLY SALARY
-          // SATURDAY LEAVE OR PUNCH OUT
+          // WEEKLY SALARY
           // =========================
 
-          if (
+          console.log("\n[9] CHECKING WEEKLY SALARY CONDITION");
+
+          const isSaturday =
             isWeekEndDate(
               createdDay.date,
               attendance.weekEndDate
-            ) &&
+            );
+
+          console.log("Is Week End:", isSaturday);
+          console.log("Status:", createdDay.status);
+          console.log("Punch Out:", createdDay.punchOut);
+
+          if (
+            isSaturday &&
             (
               createdDay.status === "Leave" ||
               (
@@ -335,6 +405,9 @@ const createEmployeeAttendance = async (data, userId) => {
               )
             )
           ) {
+
+            console.log("Adding Employee to Salary Queue");
+
             salaryProcessingEmployees.push({
               employeeId: employee._id,
               weekStartDate: attendance.weekStartDate,
@@ -343,15 +416,29 @@ const createEmployeeAttendance = async (data, userId) => {
           }
 
           // =========================
-          // CREATE FINANCE TRANSACTION
-          // EXISTING LOGIC
+          // FINANCE TRANSACTION
           // =========================
 
+          console.log("\n[10] CHECKING ADVANCE");
+
+          console.log(
+            "Advance Amount:",
+            createdDay.advance?.amount
+          );
+
           if (Number(createdDay.advance.amount) > 0) {
+
+            console.log("Creating Finance Transaction");
+
             const advanceCategory = await FinanceCategory.findOne({
               name: "employeeadvancesalary",
               type: "expense",
             }).session(session);
+
+            console.log(
+              "Advance Category Found:",
+              !!advanceCategory
+            );
 
             if (!advanceCategory) {
               throw new Error(
@@ -381,19 +468,80 @@ const createEmployeeAttendance = async (data, userId) => {
             );
 
             createdDay.advance.transactionId = transaction._id;
+
+            console.log(
+              "Finance Transaction Created:",
+              transaction._id
+            );
+
+          } else {
+            console.log("No Advance. Finance Skipped.");
           }
         }
       }
 
-      // Save attendance first
+      // =========================
+      // SAVE ATTENDANCE
+      // =========================
+
+      console.log("\n[11] SAVING ATTENDANCE");
+
+      console.log(
+        "Before Save - Attendance ID:",
+        attendance._id
+      );
+
+      console.log(
+        "Before Save - Modified Paths:",
+        attendance.modifiedPaths()
+      );
+
       await attendance.save({ session });
+
+      console.log("[12] ATTENDANCE SAVE SUCCESS");
+
+      // Verify saved document inside transaction
+      const savedAttendance =
+        await EmployeeAttendance.findById(
+          attendance._id
+        ).session(session);
+
+      console.log(
+        "[13] DATABASE VERIFICATION:",
+        savedAttendance
+          ? "DOCUMENT FOUND"
+          : "DOCUMENT NOT FOUND"
+      );
+
+      if (savedAttendance) {
+        console.log(
+          "Saved Attendance:",
+          JSON.stringify(
+            savedAttendance.toObject(),
+            null,
+            2
+          )
+        );
+      }
 
       // =========================
       // PROCESS WEEKLY SALARY
-      // AFTER ATTENDANCE SAVE
       // =========================
 
+      console.log("\n[14] PROCESSING WEEKLY SALARY");
+
+      console.log(
+        "Salary Queue Count:",
+        salaryProcessingEmployees.length
+      );
+
       for (const salaryData of salaryProcessingEmployees) {
+
+        console.log(
+          "Processing Salary:",
+          salaryData.employeeId
+        );
+
         await processEmployeeWeeklySalary({
           ...salaryData,
           session
@@ -401,14 +549,30 @@ const createEmployeeAttendance = async (data, userId) => {
       }
 
       result = attendance;
+
+      console.log("\n[15] TRANSACTION CALLBACK COMPLETED");
     });
+
+    console.log("\n[16] TRANSACTION COMMITTED SUCCESSFULLY");
 
     return result;
 
+  } catch (error) {
+
+    console.error("\n========== ATTENDANCE ERROR ==========");
+    console.error("Error Message:", error.message);
+    console.error("Error Stack:", error.stack);
+
+    throw error;
+
   } finally {
+
+    console.log("\n========== ATTENDANCE API END ==========");
+
     await session.endSession();
   }
 };
+
 
 // =========================
 // GET ALL ATTENDANCE
