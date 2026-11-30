@@ -14,7 +14,7 @@ const createEmployeeAttendance = async (
     const attendance =
       await employeeAttendanceService.createEmployeeAttendance(
         req.body,
-        req.user._id
+         req.user.userId
       );
 
     res.status(201).json({
@@ -117,7 +117,7 @@ const updateEmployeeAttendance = async (
       await employeeAttendanceService.updateEmployeeAttendance(
         req.params.id,
         req.body,
-        req.user._id
+        req.user.userId
       );
 
     res.status(200).json({

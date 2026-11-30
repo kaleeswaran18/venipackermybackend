@@ -453,7 +453,7 @@ const createEmployeeAttendance = async (data, userId) => {
                 categoryId: advanceCategory._id,
                 locationId: createdDay.workLocationId,
                 amount: Number(createdDay.advance.amount),
-                transactionDate: createdDay.date,
+                transactionDate: new Date(),
                 paymentMethod: "cash",
                 description: `Employee Advance - ${employee.name}`,
                 sourceModule: "employeeadvancesalary",
@@ -653,6 +653,7 @@ const getEmployeeAttendanceById = async (
 // UPDATE ATTENDANCE
 // =========================
 
+
 const updateEmployeeAttendance = async (
   attendanceId,
   data,
@@ -664,366 +665,304 @@ const updateEmployeeAttendance = async (
   try {
     await session.withTransaction(async () => {
 
-
-    const attendance =
-      await EmployeeAttendance.findById(
+      const attendance = await EmployeeAttendance.findById(
         attendanceId
       ).session(session);
 
-    if (!attendance) {
-      throw new Error(
-        "Employee attendance not found"
-      );
-    }
-
-    /*
-     * Update is expected in this format:
-     *
-     * {
-     *   locationId,
-     *   employeeId,
-     *   date,
-     *   day: {
-     *     punchOut,
-     *     workingHours,
-     *     otApplicable,
-     *     otHours,
-     *     advance,
-     *     remark
-     *   }
-     * }
-     */
-
-    const {
-      locationId,
-      employeeId,
-      date,
-      day,
-    } = data;
-
-    const locationEntry =
-      attendance.locations.find(
-        (item) =>
-          item.locationId.toString() ===
-          locationId.toString()
-      );
-
-    if (!locationEntry) {
-      throw new Error(
-        "Location attendance not found"
-      );
-    }
-
-    const employeeEntry =
-      locationEntry.employees.find(
-        (item) =>
-          item.employeeId.toString() ===
-          employeeId.toString()
-      );
-
-    if (!employeeEntry) {
-      throw new Error(
-        "Employee attendance not found"
-      );
-    }
-
-    const dailyAttendance =
-      employeeEntry.days.find(
-        (item) =>
-          new Date(item.date)
-            .toDateString() ===
-          new Date(date)
-            .toDateString()
-      );
-
-    if (!dailyAttendance) {
-      throw new Error(
-        "Daily attendance not found"
-      );
-    }
-
-    // =========================
-    // UPDATE DAILY DATA
-    // =========================
-
-    if (day.status !== undefined) {
-      dailyAttendance.status =
-        day.status;
-    }
-
-    if (day.workCategory !== undefined) {
-      dailyAttendance.workCategory =
-        day.workCategory;
-    }
-
-    if (day.workLocationId !== undefined) {
-      const location =
-        await Location.findById(
-          day.workLocationId
-        );
-
-      if (!location) {
-        throw new Error(
-          "Work location not found"
-        );
+      if (!attendance) {
+        throw new Error("Employee attendance not found");
       }
 
-      dailyAttendance.workLocationId =
-        day.workLocationId;
-    }
+      const {
+        locationId,
+        employeeId,
+        date,
+        day,
+      } = data;
 
-    if (
-      day.temporaryRelocation !==
-      undefined
-    ) {
-      dailyAttendance.temporaryRelocation =
-        day.temporaryRelocation;
+      const locationEntry = attendance.locations.find(
+        (item) =>
+          item.locationId.toString() === locationId.toString()
+      );
 
-      if (
-        day.temporaryRelocation &&
-        day.toLocationId
-      ) {
-        const location =
-          await Location.findById(
+      if (!locationEntry) {
+        throw new Error("Location attendance not found");
+      }
+
+      const employeeEntry = locationEntry.employees.find(
+        (item) =>
+          item.employeeId.toString() === employeeId.toString()
+      );
+
+      if (!employeeEntry) {
+        throw new Error("Employee attendance not found");
+      }
+
+      const dailyAttendance = employeeEntry.days.find(
+        (item) =>
+          new Date(item.date).toDateString() ===
+          new Date(date).toDateString()
+      );
+
+      if (!dailyAttendance) {
+        throw new Error("Daily attendance not found");
+      }
+
+      // =========================
+      // UPDATE DAILY DATA
+      // =========================
+
+      if (day.status !== undefined) {
+        dailyAttendance.status = day.status;
+      }
+
+      if (day.workCategory !== undefined) {
+        dailyAttendance.workCategory = day.workCategory;
+      }
+
+      if (day.workLocationId !== undefined) {
+        const location = await Location.findById(
+          day.workLocationId
+        ).session(session);
+
+        if (!location) {
+          throw new Error("Work location not found");
+        }
+
+        dailyAttendance.workLocationId = day.workLocationId;
+      }
+
+      if (day.temporaryRelocation !== undefined) {
+        dailyAttendance.temporaryRelocation =
+          day.temporaryRelocation;
+
+        if (day.temporaryRelocation && day.toLocationId) {
+          const location = await Location.findById(
             day.toLocationId
           ).session(session);
 
-        if (!location) {
-          throw new Error(
-            "Temporary relocation location not found"
-          );
+          if (!location) {
+            throw new Error(
+              "Temporary relocation location not found"
+            );
+          }
+
+          dailyAttendance.toLocationId = day.toLocationId;
         }
 
-        dailyAttendance.toLocationId =
-          day.toLocationId;
+        if (!day.temporaryRelocation) {
+          dailyAttendance.toLocationId = null;
+        }
       }
 
-      if (!day.temporaryRelocation) {
-        dailyAttendance.toLocationId =
-          null;
+      if (day.punchIn !== undefined) {
+        dailyAttendance.punchIn = day.punchIn;
       }
-    }
 
-    // Punch In
-    if (day.punchIn !== undefined) {
-      dailyAttendance.punchIn =
-        day.punchIn;
-    }
+      if (day.punchOut !== undefined) {
+        dailyAttendance.punchOut = day.punchOut;
+      }
 
-    // Punch Out
-    if (day.punchOut !== undefined) {
-      dailyAttendance.punchOut =
-        day.punchOut;
-    }
+      if (day.workingHours !== undefined) {
+        dailyAttendance.workingHours = day.workingHours;
+      }
 
-    // Working Hours
-    if (day.workingHours !== undefined) {
-      dailyAttendance.workingHours =
-        day.workingHours;
-    }
+      if (day.otApplicable !== undefined) {
+        dailyAttendance.otApplicable = day.otApplicable;
+      }
 
-    // OT
-    if (day.otApplicable !== undefined) {
-      dailyAttendance.otApplicable =
-        day.otApplicable;
-    }
-
-    if (day.otHours !== undefined) {
-      dailyAttendance.otHours =
-        day.otHours;
-    }
-
-    // =========================
-    // ADVANCE UPDATE
-    // =========================
-
-    if (day.advance !== undefined) {
-      const oldAdvanceAmount = Number(
-        dailyAttendance.advance?.amount || 0
-      );
-
-      const newAdvanceAmount =
-        day.advance.amount !== undefined
-          ? Number(day.advance.amount || 0)
-          : oldAdvanceAmount;
-
-      const advanceSourceId =
-        dailyAttendance.advance.sourceId;
+      if (day.otHours !== undefined) {
+        dailyAttendance.otHours = day.otHours;
+      }
 
       // =========================
-      // 0 -> Greater than 0
-      // CREATE TRANSACTION
+      // ADVANCE UPDATE
       // =========================
 
-      if (oldAdvanceAmount <= 0 && newAdvanceAmount > 0) {
+      if (day.advance !== undefined) {
+
+        const oldAdvanceAmount = Number(
+          dailyAttendance.advance?.amount || 0
+        );
+
+        const newAdvanceAmount =
+          day.advance.amount !== undefined
+            ? Number(day.advance.amount || 0)
+            : oldAdvanceAmount;
+
+        if (!Number.isFinite(newAdvanceAmount) || newAdvanceAmount < 0) {
+          throw new Error("Invalid employee advance amount");
+        }
+
         const advanceCategory = await FinanceCategory.findOne({
           name: "employeeadvancesalary",
           type: "expense",
         }).session(session);
 
-        if (!advanceCategory) {
+        if (!advanceCategory && newAdvanceAmount > 0) {
           throw new Error(
             "Employee advance salary expense category not found"
           );
         }
 
-        const transaction = await createTransaction(
-          {
-            entryMode: "automatic",
-            type: "expense",
-            categoryId: advanceCategory._id,
-            locationId: dailyAttendance.workLocationId,
-            amount: newAdvanceAmount,
-            transactionDate: new Date(),
-            paymentMethod: "cash",
-            description: `Employee Advance - ${employeeEntry.name}`,
-            sourceModule: "employeeadvancesalary",
-            sourceId: advanceSourceId,
-            sourceType: "daily-advance",
-          },
-          userId,
-          {
-            sourceModule: "employeeadvancesalary",
-            session,
-          }
-        );
+        // =========================
+        // 0 -> Greater than 0
+        // CREATE TRANSACTION
+        // =========================
 
-        dailyAttendance.advance.transactionId = transaction._id;
-      }
+        if (oldAdvanceAmount <= 0 && newAdvanceAmount > 0) {
 
-      // =========================
-      // Greater than 0 -> Greater than 0
-      // UPDATE TRANSACTION
-      // =========================
-
-      if (oldAdvanceAmount > 0 && newAdvanceAmount > 0) {
-        const advanceCategory = await FinanceCategory.findOne({
-          name: "employeeadvancesalary",
-          type: "expense",
-        }).session(session);
-
-        if (!advanceCategory) {
-          throw new Error(
-            "Employee advance salary expense category not found"
+          const transaction = await createTransaction(
+            {
+              entryMode: "automatic",
+              type: "expense",
+              categoryId: advanceCategory._id,
+              locationId: dailyAttendance.workLocationId,
+              amount: newAdvanceAmount,
+              transactionDate: dailyAttendance.date,
+              paymentMethod: "cash",
+              description: `Employee Advance - ${employeeEntry.name}`,
+              sourceModule: "employeeadvancesalary",
+              sourceId: dailyAttendance.advance?.sourceId,
+              sourceType: "daily-advance",
+            },
+            userId,
+            {
+              sourceModule: "employeeadvancesalary",
+              session,
+            }
           );
+
+          dailyAttendance.advance.transactionId =
+            transaction._id;
         }
 
-        // Find existing transaction using transactionId first.
-        // Attendance sourceId may differ from FinanceTransaction sourceId.
+        // =========================
+        // Greater than 0 -> Greater than 0
+        // UPDATE EXISTING TRANSACTION
+        // =========================
 
-        let existingTransaction = null;
+        if (oldAdvanceAmount > 0 && newAdvanceAmount > 0) {
 
-        if (dailyAttendance.advance?.transactionId) {
-          existingTransaction = await FinanceTransaction.findOne({
-            _id: dailyAttendance.advance.transactionId,
-            sourceModule: "employeeadvancesalary",
-            isDeleted: false,
-          }).session(session);
-        }
+          let existingTransaction = null;
 
-        // Fallback for older records without transactionId.
+          // First priority: transactionId
 
-        if (!existingTransaction && advanceSourceId) {
-          existingTransaction = await FinanceTransaction.findOne({
-            sourceModule: "employeeadvancesalary",
-            sourceId: advanceSourceId,
-            sourcePaymentId: null,
-            sourceType: "daily-advance",
-            isDeleted: false,
-          }).session(session);
-        }
-
-        if (!existingTransaction) {
-          throw new Error(
-            "Existing employee advance finance transaction not found"
-          );
-        }
-
-        // Use actual FinanceTransaction sourceId for update.
-
-        const transaction = await updateTransaction(
-          {
-            sourceId: existingTransaction.sourceId,
-            sourcePaymentId: existingTransaction.sourcePaymentId || null,
-            sourceType: existingTransaction.sourceType,
-          },
-          {
-            type: "expense",
-            categoryId: advanceCategory._id,
-            locationId: dailyAttendance.workLocationId,
-            amount: newAdvanceAmount,
-            transactionDate: new Date(),
-            paymentMethod: "cash",
-            description: `Employee Advance - ${employeeEntry.name}`,
-          },
-          userId,
-          {
-            sourceModule: "employeeadvancesalary",
-            session,
+          if (dailyAttendance.advance?.transactionId) {
+            existingTransaction = await FinanceTransaction.findOne({
+              _id: dailyAttendance.advance.transactionId,
+              sourceModule: "employeeadvancesalary",
+              isDeleted: false,
+            }).session(session);
           }
-        );
 
-        dailyAttendance.advance.transactionId = transaction._id;
+          // Fallback: sourceId
+
+          const advanceSourceId =
+            dailyAttendance.advance?.sourceId;
+
+          if (!existingTransaction && advanceSourceId) {
+            existingTransaction = await FinanceTransaction.findOne({
+              sourceModule: "employeeadvancesalary",
+              sourceId: advanceSourceId,
+              sourcePaymentId: null,
+              sourceType: "daily-advance",
+              isDeleted: false,
+            }).session(session);
+          }
+
+          if (!existingTransaction) {
+            throw new Error(
+              "Existing employee advance finance transaction not found"
+            );
+          }
+
+          const updatedTransaction = await updateTransaction(
+            {
+              sourceId: existingTransaction.sourceId,
+              sourcePaymentId:
+                existingTransaction.sourcePaymentId || null,
+              sourceType: existingTransaction.sourceType,
+            },
+            {
+              type: "expense",
+              categoryId: advanceCategory._id,
+              locationId: dailyAttendance.workLocationId,
+              amount: newAdvanceAmount,
+              transactionDate: dailyAttendance.date,
+              paymentMethod: "cash",
+              description: `Employee Advance - ${employeeEntry.name}`,
+            },
+            userId,
+            {
+              sourceModule: "employeeadvancesalary",
+              session,
+            }
+          );
+
+          dailyAttendance.advance.transactionId =
+            updatedTransaction?._id || existingTransaction._id;
+        }
+
+        // =========================
+        // UPDATE ATTENDANCE ADVANCE
+        // =========================
+
+        dailyAttendance.advance.amount = newAdvanceAmount;
+
+        if (day.advance.remark !== undefined) {
+          dailyAttendance.advance.remark =
+            day.advance.remark || null;
+        }
+      }
+
+      // Remark
+
+      if (day.remark !== undefined) {
+        dailyAttendance.remark = day.remark;
       }
 
       // =========================
-      // UPDATE ADVANCE AMOUNT
+      // SAVE ATTENDANCE
       // =========================
 
-      // New amount is 0:
-      // Keep existing Finance Transaction unchanged.
+      await attendance.save({ session });
 
-      dailyAttendance.advance.amount = newAdvanceAmount;
+      // =========================
+      // WEEKLY SALARY TRIGGER
+      // =========================
 
-      if (day.advance.remark !== undefined) {
-        dailyAttendance.advance.remark =
-          day.advance.remark || null;
-      }
-    }
-
-    // Remark
-    if (day.remark !== undefined) {
-      dailyAttendance.remark =
-        day.remark;
-    }
-
-    // Save attendance first
-    await attendance.save({ session });
-
-    // =========================
-    // WEEKLY SALARY TRIGGER
-    // SATURDAY LEAVE OR PUNCH OUT
-    // =========================
-
-    if (
-      isWeekEndDate(
-        dailyAttendance.date,
-        attendance.weekEndDate
-      ) &&
-      (
-        dailyAttendance.status === "Leave" ||
+      if (
+        isWeekEndDate(
+          dailyAttendance.date,
+          attendance.weekEndDate
+        ) &&
         (
-          dailyAttendance.status !== "Leave" &&
-          Boolean(dailyAttendance.punchOut)
+          dailyAttendance.status === "Leave" ||
+          (
+            dailyAttendance.status !== "Leave" &&
+            Boolean(dailyAttendance.punchOut)
+          )
         )
-      )
-    ) {
-      await processEmployeeWeeklySalary({
-        employeeId,
-        weekStartDate: attendance.weekStartDate,
-        weekEndDate: attendance.weekEndDate,
-        session,
-      });
-    }
+      ) {
+        await processEmployeeWeeklySalary({
+          employeeId,
+          weekStartDate: attendance.weekStartDate,
+          weekEndDate: attendance.weekEndDate,
+          session,
+        });
+      }
 
-    result = attendance;
+      result = attendance;
     });
 
     return result;
+
   } finally {
     await session.endSession();
   }
 };
+
 // =========================
 // DELETE WEEKLY ATTENDANCE
 // =========================
