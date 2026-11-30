@@ -69,6 +69,7 @@ const isWeekEndDate = (date, weekEndDate) => {
 // CREATE / ADD ATTENDANCE
 // =========================
 
+
 const createEmployeeAttendance = async (data, userId) => {
   const session = await mongoose.startSession();
   let result;
@@ -76,308 +77,339 @@ const createEmployeeAttendance = async (data, userId) => {
   try {
     await session.withTransaction(async () => {
 
-    const {
-      date,
-      locations,
-    } = data;
+      const {
+        date,
+        locations,
+      } = data;
 
-    if (!date) {
-      throw new Error("Attendance date is required");
-    }
+      if (!date) {
+        throw new Error("Attendance date is required");
+      }
 
-    if (!locations || !Array.isArray(locations)) {
-      throw new Error("Locations are required");
-    }
+      if (!locations || !Array.isArray(locations)) {
+        throw new Error("Locations are required");
+      }
 
-    const {
-      weekStartDate,
-      weekEndDate,
-    } = getWeekRange(date);
-
-    // Find existing weekly attendance
-    let attendance =
-      await EmployeeAttendance.findOne({
+      const {
         weekStartDate,
         weekEndDate,
-      }).session(session);
+      } = getWeekRange(date);
 
-    // If weekly document doesn't exist, create it
-    if (!attendance) {
-      attendance =
-        (await EmployeeAttendance.create(
-          [{
-            weekStartDate,
-            weekEndDate,
-            locations: [],
-          }],
-          { session }
-        ))[0];
-    }
+      // Find existing weekly attendance
+      let attendance =
+        await EmployeeAttendance.findOne({
+          weekStartDate,
+          weekEndDate,
+        }).session(session);
 
-    // Employees whose Saturday attendance is completed
-    const salaryProcessingEmployees = [];
-
-    // =========================
-    // PROCESS LOCATIONS
-    // =========================
-
-    for (const locationData of locations) {
-      const {
-        locationId,
-        employees,
-      } = locationData;
-
-      // Check location
-      const location =
-        await Location.findById(locationId).session(session);
-
-      if (!location) {
-        throw new Error(
-          "Location not found"
-        );
+      // If weekly document doesn't exist, create it
+      if (!attendance) {
+        attendance =
+          (await EmployeeAttendance.create(
+            [{
+              weekStartDate,
+              weekEndDate,
+              locations: [],
+            }],
+            { session }
+          ))[0];
       }
 
-      if (
-        !employees ||
-        !Array.isArray(employees)
-      ) {
-        continue;
-      }
-
-      // Find location inside weekly document
-      let locationEntry =
-        attendance.locations.find(
-          (item) =>
-            item.locationId.toString() ===
-            locationId.toString()
-        );
-
-      // Create location if not exists
-      if (!locationEntry) {
-        attendance.locations.push({
-          locationId,
-          employees: [],
-        });
-
-        locationEntry =
-          attendance.locations[
-            attendance.locations.length - 1
-          ];
-      }
+      // Employees whose Saturday attendance is completed
+      const salaryProcessingEmployees = [];
 
       // =========================
-      // PROCESS EMPLOYEES
+      // PROCESS LOCATIONS
       // =========================
 
-      for (const employeeData of employees) {
+      for (const locationData of locations) {
         const {
-          employeeId,
-          name,
-          day,
-        } = employeeData;
+          locationId,
+          employees,
+        } = locationData;
 
-        // Check employee
-        const employee =
-          await Employee.findById(employeeId).session(session);
+        // Check location
+        const location =
+          await Location.findById(locationId).session(session);
 
-        if (!employee) {
-          throw new Error(
-            `Employee not found: ${employeeId}`
-          );
+        if (!location) {
+          throw new Error("Location not found");
         }
 
-        // Find employee inside location
-        let employeeEntry =
-          locationEntry.employees.find(
+        if (
+          !employees ||
+          !Array.isArray(employees)
+        ) {
+          continue;
+        }
+
+        // Find location inside weekly document
+        let locationEntry =
+          attendance.locations.find(
             (item) =>
-              item.employeeId.toString() ===
-              employeeId.toString()
+              item.locationId.toString() ===
+              locationId.toString()
           );
 
-        // Create employee if not exists
-        if (!employeeEntry) {
-          locationEntry.employees.push({
-            employeeId,
-            name:
-              name || employee.name,
-            days: [],
+        // Create location if not exists
+        if (!locationEntry) {
+          attendance.locations.push({
+            locationId,
+            employees: [],
           });
 
-          employeeEntry =
-            locationEntry.employees[
-              locationEntry.employees.length - 1
+          locationEntry =
+            attendance.locations[
+              attendance.locations.length - 1
             ];
         }
 
         // =========================
-        // CHECK DUPLICATE DAY
+        // PROCESS EMPLOYEES
         // =========================
 
-        const existingDay =
-          employeeEntry.days.find(
-            (item) =>
-              new Date(item.date)
-                .toDateString() ===
-              new Date(day.date)
-                .toDateString()
-          );
+        for (const employeeData of employees) {
+          const {
+            employeeId,
+            name,
+            day,
+          } = employeeData;
 
-        if (existingDay) {
-          throw new Error(
-            `Attendance already exists for ${employee.name} on this date`
-          );
-        }
+          // Check employee
+          const employee =
+            await Employee.findById(employeeId).session(session);
 
-        // =========================
-        // ADD DAILY ATTENDANCE
-        // =========================
-
-        employeeEntry.days.push({
-          date: day.date,
-
-          status: day.status,
-
-          workCategory:
-            day.workCategory || null,
-
-          permanentLocationId:
-            day.permanentLocationId ||
-            employee.permanentLocationId,
-
-          workLocationId:
-            day.workLocationId ||
-            locationId,
-
-          temporaryRelocation:
-            day.temporaryRelocation || false,
-
-          toLocationId:
-            day.toLocationId || null,
-
-          punchIn:
-            day.punchIn || null,
-
-          punchOut:
-            day.punchOut || null,
-
-          workingHours:
-            day.workingHours || 0,
-
-          otApplicable:
-            day.otApplicable || false,
-
-          otHours:
-            day.otHours || 0,
-
-          advance: {
-            amount:
-              day.advance?.amount || 0,
-
-            remark:
-              day.advance?.remark || null,
-          },
-
-          remark:
-            day.remark || null,
-        });
-
-        // =========================
-        // GET CREATED DAY
-        // =========================
-
-        const createdDay =
-          employeeEntry.days[
-            employeeEntry.days.length - 1
-          ];
-
-        // =========================
-        // QUEUE WEEKLY SALARY
-        // SATURDAY LEAVE OR PUNCH OUT
-        // =========================
-
-        if (
-          isWeekEndDate(
-            createdDay.date,
-            attendance.weekEndDate
-          ) &&
-          (
-            createdDay.status === "Leave" ||
-            (
-              createdDay.status !== "Leave" &&
-              Boolean(createdDay.punchOut)
-            )
-          )
-        ) {
-          salaryProcessingEmployees.push({
-            employeeId: employee._id,
-            weekStartDate: attendance.weekStartDate,
-            weekEndDate: attendance.weekEndDate,
-          });
-        }
-
-        // =========================
-        // CREATE FINANCE TRANSACTION
-        // EXISTING LOGIC
-        // =========================
-
-        if (Number(createdDay.advance.amount) > 0) {
-          const advanceCategory = await FinanceCategory.findOne({
-            name: "employeeadvancesalary",
-            type: "expense",
-          }).session(session);
-
-          if (!advanceCategory) {
+          if (!employee) {
             throw new Error(
-              "Employee advance salary expense category not found"
+              `Employee not found: ${employeeId}`
             );
           }
 
-          const transaction = await createTransaction(
-            {
-              entryMode: "automatic",
-              type: "expense",
-              categoryId: advanceCategory._id,
-              locationId: createdDay.workLocationId,
-              amount: Number(createdDay.advance.amount),
-              transactionDate: createdDay.date,
-              paymentMethod: "cash",
-              description: `Employee Advance - ${employee.name}`,
-              sourceModule: "employeeadvancesalary",
-              sourceId: createdDay.advance.sourceId,
-              sourceType: "daily-advance",
-            },
-            userId,
-            {
-              sourceModule: "employeeadvancesalary",
-              session,
-            }
-          );
+          // Find employee inside location
+          let employeeEntry =
+            locationEntry.employees.find(
+              (item) =>
+                item.employeeId.toString() ===
+                employeeId.toString()
+            );
 
-          createdDay.advance.transactionId = transaction._id;
+          // Create employee if not exists
+          if (!employeeEntry) {
+            locationEntry.employees.push({
+              employeeId,
+              name:
+                name || employee.name,
+              days: [],
+            });
+
+            employeeEntry =
+              locationEntry.employees[
+                locationEntry.employees.length - 1
+              ];
+          }
+
+          // =========================
+          // CHECK DUPLICATE DAY
+          // =========================
+
+          const existingDay =
+            employeeEntry.days.find(
+              (item) =>
+                new Date(item.date)
+                  .toDateString() ===
+                new Date(day.date)
+                  .toDateString()
+            );
+
+          let createdDay;
+
+          if (existingDay) {
+
+            // =========================
+            // UPDATE EXISTING ATTENDANCE
+            // =========================
+
+            if (day.status !== undefined)
+              existingDay.status = day.status;
+
+            if (day.punchIn !== undefined)
+              existingDay.punchIn = day.punchIn;
+
+            if (day.punchOut !== undefined)
+              existingDay.punchOut = day.punchOut;
+
+            if (day.workingHours !== undefined)
+              existingDay.workingHours = day.workingHours;
+
+            if (day.advance?.amount !== undefined)
+              existingDay.advance.amount = day.advance.amount;
+
+            if (day.advance?.remark !== undefined)
+              existingDay.advance.remark = day.advance.remark;
+
+            if (day.remark !== undefined)
+              existingDay.remark = day.remark;
+
+            createdDay = existingDay;
+
+          } else {
+
+            // =========================
+            // ADD DAILY ATTENDANCE
+            // =========================
+
+            employeeEntry.days.push({
+              date: day.date,
+
+              status: day.status,
+
+              workCategory:
+                day.workCategory || null,
+
+              permanentLocationId:
+                day.permanentLocationId ||
+                employee.permanentLocationId,
+
+              workLocationId:
+                day.workLocationId ||
+                locationId,
+
+              temporaryRelocation:
+                day.temporaryRelocation || false,
+
+              toLocationId:
+                day.toLocationId || null,
+
+              punchIn:
+                day.punchIn || null,
+
+              punchOut:
+                day.punchOut || null,
+
+              workingHours:
+                day.workingHours || 0,
+
+              otApplicable:
+                day.otApplicable || false,
+
+              otHours:
+                day.otHours || 0,
+
+              advance: {
+                amount:
+                  day.advance?.amount || 0,
+
+                remark:
+                  day.advance?.remark || null,
+              },
+
+              remark:
+                day.remark || null,
+            });
+
+            // =========================
+            // GET CREATED DAY
+            // =========================
+
+            createdDay =
+              employeeEntry.days[
+                employeeEntry.days.length - 1
+              ];
+          }
+
+          // =========================
+          // QUEUE WEEKLY SALARY
+          // SATURDAY LEAVE OR PUNCH OUT
+          // =========================
+
+          if (
+            isWeekEndDate(
+              createdDay.date,
+              attendance.weekEndDate
+            ) &&
+            (
+              createdDay.status === "Leave" ||
+              (
+                createdDay.status !== "Leave" &&
+                Boolean(createdDay.punchOut)
+              )
+            )
+          ) {
+            salaryProcessingEmployees.push({
+              employeeId: employee._id,
+              weekStartDate: attendance.weekStartDate,
+              weekEndDate: attendance.weekEndDate,
+            });
+          }
+
+          // =========================
+          // CREATE FINANCE TRANSACTION
+          // EXISTING LOGIC
+          // =========================
+
+          if (Number(createdDay.advance.amount) > 0) {
+            const advanceCategory = await FinanceCategory.findOne({
+              name: "employeeadvancesalary",
+              type: "expense",
+            }).session(session);
+
+            if (!advanceCategory) {
+              throw new Error(
+                "Employee advance salary expense category not found"
+              );
+            }
+
+            const transaction = await createTransaction(
+              {
+                entryMode: "automatic",
+                type: "expense",
+                categoryId: advanceCategory._id,
+                locationId: createdDay.workLocationId,
+                amount: Number(createdDay.advance.amount),
+                transactionDate: createdDay.date,
+                paymentMethod: "cash",
+                description: `Employee Advance - ${employee.name}`,
+                sourceModule: "employeeadvancesalary",
+                sourceId: createdDay.advance.sourceId,
+                sourceType: "daily-advance",
+              },
+              userId,
+              {
+                sourceModule: "employeeadvancesalary",
+                session,
+              }
+            );
+
+            createdDay.advance.transactionId = transaction._id;
+          }
         }
       }
-    }
 
-    // Save attendance first
-    await attendance.save({ session });
+      // Save attendance first
+      await attendance.save({ session });
 
-    // =========================
-    // PROCESS WEEKLY SALARY
-    // AFTER ATTENDANCE SAVE
-    // =========================
+      // =========================
+      // PROCESS WEEKLY SALARY
+      // AFTER ATTENDANCE SAVE
+      // =========================
 
-    for (const salaryData of salaryProcessingEmployees) {
-      await processEmployeeWeeklySalary({ ...salaryData, session });
-    }
+      for (const salaryData of salaryProcessingEmployees) {
+        await processEmployeeWeeklySalary({
+          ...salaryData,
+          session
+        });
+      }
 
-    result = attendance;
+      result = attendance;
     });
 
     return result;
+
   } finally {
     await session.endSession();
   }
 };
+
 // =========================
 // GET ALL ATTENDANCE
 // =========================
