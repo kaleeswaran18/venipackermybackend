@@ -237,12 +237,12 @@ const attendanceLocationSchema = new mongoose.Schema(
 const employeeAttendanceSchema = new mongoose.Schema(
   {
     weekStartDate: {
-      type: Date,
+      type: String,
       required: true,
     },
 
     weekEndDate: {
-      type: Date,
+      type: String,
       required: true,
     },
 

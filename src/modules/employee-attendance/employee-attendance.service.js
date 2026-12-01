@@ -25,42 +25,41 @@ const {
 
 
 
+
 const getWeekRange = (date) => {
   const currentDate = new Date(date);
 
-  // Convert UTC date to IST date
-  const istDate = new Date(
-    currentDate.getTime() + (5.5 * 60 * 60 * 1000)
+  if (isNaN(currentDate.getTime())) {
+    throw new Error("Invalid attendance date");
+  }
+
+  // Get date in YYYY-MM-DD format
+  const year = currentDate.getUTCFullYear();
+  const month = currentDate.getUTCMonth();
+  const day = currentDate.getUTCDate();
+
+  // Get Sunday (week start)
+  const dayOfWeek = currentDate.getUTCDay();
+
+  const sunday = new Date(
+    Date.UTC(year, month, day - dayOfWeek)
   );
 
-  const day = istDate.getUTCDay();
-
-  // Sunday as week start (IST)
-  const weekStartDate = new Date(
-    Date.UTC(
-      istDate.getUTCFullYear(),
-      istDate.getUTCMonth(),
-      istDate.getUTCDate() - day
-    )
+  // Get Saturday (week end)
+  const saturday = new Date(
+    Date.UTC(year, month, day - dayOfWeek + 6)
   );
 
-  // IST midnight = Previous day 18:30 UTC
-  weekStartDate.setUTCHours(0, 0, 0, 0);
-  weekStartDate.setTime(
-    weekStartDate.getTime() - (5.5 * 60 * 60 * 1000)
-  );
-
-  // Saturday 11:59:59.999 PM IST
-  const weekEndDate = new Date(
-    weekStartDate.getTime() +
-    (7 * 24 * 60 * 60 * 1000) - 1
-  );
+  const formatDate = (date) => {
+    return date.toISOString().split("T")[0];
+  };
 
   return {
-    weekStartDate,
-    weekEndDate,
+    weekStartDate: formatDate(sunday),
+    weekEndDate: formatDate(saturday),
   };
 };
+
 
 
 
