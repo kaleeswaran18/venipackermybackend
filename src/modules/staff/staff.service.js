@@ -790,11 +790,7 @@ const updateAttendance = async (staffId, data, userId) => withTransaction(async 
     );
   }
 
-  if (attendanceDateKey < todayKey) {
-    throw new Error(
-      "Past date attendance cannot be updated"
-    );
-  }
+ 
 
   const month = attendanceDate.getUTCMonth() + 1;
   const year = attendanceDate.getUTCFullYear();
