@@ -23,28 +23,46 @@ const {
 // Sunday → Saturday
 // =========================
 
+
+
 const getWeekRange = (date) => {
   const currentDate = new Date(date);
 
-  const day = currentDate.getDay();
-
-  const weekStartDate = new Date(currentDate);
-  weekStartDate.setDate(
-    currentDate.getDate() - day
+  // Convert UTC date to IST date
+  const istDate = new Date(
+    currentDate.getTime() + (5.5 * 60 * 60 * 1000)
   );
-  weekStartDate.setHours(0, 0, 0, 0);
 
-  const weekEndDate = new Date(weekStartDate);
-  weekEndDate.setDate(
-    weekStartDate.getDate() + 6
+  const day = istDate.getUTCDay();
+
+  // Sunday as week start (IST)
+  const weekStartDate = new Date(
+    Date.UTC(
+      istDate.getUTCFullYear(),
+      istDate.getUTCMonth(),
+      istDate.getUTCDate() - day
+    )
   );
-  weekEndDate.setHours(23, 59, 59, 999);
+
+  // IST midnight = Previous day 18:30 UTC
+  weekStartDate.setUTCHours(0, 0, 0, 0);
+  weekStartDate.setTime(
+    weekStartDate.getTime() - (5.5 * 60 * 60 * 1000)
+  );
+
+  // Saturday 11:59:59.999 PM IST
+  const weekEndDate = new Date(
+    weekStartDate.getTime() +
+    (7 * 24 * 60 * 60 * 1000) - 1
+  );
 
   return {
     weekStartDate,
     weekEndDate,
   };
 };
+
+
 
 // =========================
 // CHECK WHETHER DATE IS WEEK END
@@ -68,6 +86,7 @@ const isWeekEndDate = (date, weekEndDate) => {
 // =========================
 // CREATE / ADD ATTENDANCE
 // =========================
+
 
 
 
@@ -267,6 +286,37 @@ const createEmployeeAttendance = async (data, userId) => {
             );
 
           console.log("Existing Day Found:", !!existingDay);
+
+          // =========================
+          // DAILY DATE HISTORY
+          // CAPTURE OLD DATA
+          // =========================
+
+          const historyFields = [
+            "status",
+            "workCategory",
+            "permanentLocationId",
+            "workLocationId",
+            "temporaryRelocation",
+            "toLocationId",
+            "punchIn",
+            "punchOut",
+            "workingHours",
+            "otApplicable",
+            "otHours",
+            "advance",
+            "remark",
+          ];
+
+          const oldAttendanceData = {};
+
+          historyFields.forEach((field) => {
+            oldAttendanceData[field] = existingDay
+              ? JSON.parse(
+                  JSON.stringify(existingDay[field] ?? null)
+                )
+              : null;
+          });
 
           if (existingDay) {
             console.log(
@@ -477,6 +527,59 @@ const createEmployeeAttendance = async (data, userId) => {
           } else {
             console.log("No Advance. Finance Skipped.");
           }
+
+          // =========================
+          // DAILY DATE HISTORY
+          // SAVE CREATE / UPDATE
+          // =========================
+
+          const changes = [];
+
+          historyFields.forEach((field) => {
+
+            const oldValue = oldAttendanceData[field];
+
+            const newValue = JSON.parse(
+              JSON.stringify(createdDay[field] ?? null)
+            );
+
+            if (
+              JSON.stringify(oldValue) !==
+              JSON.stringify(newValue)
+            ) {
+              changes.push({
+                field,
+                oldValue,
+                newValue,
+              });
+            }
+          });
+
+          if (changes.length > 0) {
+
+            attendance.dailyDateHistory.push({
+              locationId,
+              employeeId,
+
+              // Actual Attendance Date
+              attendanceDate: createdDay.date,
+
+              // CREATE or UPDATE
+              action: existingDay ? "UPDATE" : "CREATE",
+
+              changedBy: userId,
+
+              // Actual creation / update date and time
+              changedAt: new Date(),
+
+              changes,
+            });
+
+            console.log(
+              "Daily Date History Saved:",
+              existingDay ? "UPDATE" : "CREATE"
+            );
+          }
         }
       }
 
@@ -574,6 +677,7 @@ const createEmployeeAttendance = async (data, userId) => {
 };
 
 
+
 // =========================
 // GET ALL ATTENDANCE
 // =========================
@@ -654,6 +758,7 @@ const getEmployeeAttendanceById = async (
 // =========================
 
 
+
 const updateEmployeeAttendance = async (
   attendanceId,
   data,
@@ -707,6 +812,34 @@ const updateEmployeeAttendance = async (
       if (!dailyAttendance) {
         throw new Error("Daily attendance not found");
       }
+
+      // =========================
+      // DAILY DATE HISTORY
+      // CAPTURE OLD DATA
+      // =========================
+
+      const historyFields = [
+        "status",
+        "workCategory",
+        "workLocationId",
+        "temporaryRelocation",
+        "toLocationId",
+        "punchIn",
+        "punchOut",
+        "workingHours",
+        "otApplicable",
+        "otHours",
+        "advance",
+        "remark",
+      ];
+
+      const oldAttendanceData = {};
+
+      historyFields.forEach((field) => {
+        oldAttendanceData[field] = JSON.parse(
+          JSON.stringify(dailyAttendance[field] ?? null)
+        );
+      });
 
       // =========================
       // UPDATE DAILY DATA
@@ -923,6 +1056,47 @@ const updateEmployeeAttendance = async (
       }
 
       // =========================
+      // DAILY DATE HISTORY
+      // CAPTURE NEW DATA
+      // =========================
+
+      const changes = [];
+
+      historyFields.forEach((field) => {
+
+        const oldValue = oldAttendanceData[field];
+
+        const newValue = JSON.parse(
+          JSON.stringify(dailyAttendance[field] ?? null)
+        );
+
+        if (
+          JSON.stringify(oldValue) !==
+          JSON.stringify(newValue)
+        ) {
+          changes.push({
+            field,
+            oldValue,
+            newValue,
+          });
+        }
+      });
+
+      // Add history only when actual data changed
+
+      if (changes.length > 0) {
+        attendance.dailyDateHistory.push({
+          locationId,
+          employeeId,
+          attendanceDate: dailyAttendance.date,
+          action: "UPDATE",
+          changedBy: userId,
+          changedAt: new Date(),
+          changes,
+        });
+      }
+
+      // =========================
       // SAVE ATTENDANCE
       // =========================
 
@@ -962,6 +1136,7 @@ const updateEmployeeAttendance = async (
     await session.endSession();
   }
 };
+
 
 // =========================
 // DELETE WEEKLY ATTENDANCE

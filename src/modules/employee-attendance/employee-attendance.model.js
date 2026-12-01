@@ -140,25 +140,25 @@ const dailyAttendanceSchema = new mongoose.Schema(
     },
 
     // Daily advance
-   advance: {
-  amount: {
-    type: Number,
-    default: 0,
-  },
-  remark: {
-    type: String,
-    default: null,
-  },
-  sourceId: {
-    type: mongoose.Schema.Types.ObjectId,
-    default: () => new mongoose.Types.ObjectId(),
-  },
-  transactionId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: "FinanceTransaction",
-    default: null,
-  },
-},
+    advance: {
+      amount: {
+        type: Number,
+        default: 0,
+      },
+      remark: {
+        type: String,
+        default: null,
+      },
+      sourceId: {
+        type: mongoose.Schema.Types.ObjectId,
+        default: () => new mongoose.Types.ObjectId(),
+      },
+      transactionId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "FinanceTransaction",
+        default: null,
+      },
+    },
 
     remark: {
       type: String,
@@ -166,7 +166,7 @@ const dailyAttendanceSchema = new mongoose.Schema(
       default: null,
     },
 
-    // Daily attendance history
+    // Daily attendance history (Existing)
     history: {
       type: [attendanceHistorySchema],
       default: [],
@@ -247,6 +247,72 @@ const employeeAttendanceSchema = new mongoose.Schema(
       type: [attendanceLocationSchema],
       default: [],
     },
+
+    // =========================
+    // DAILY DATE HISTORY (NEW)
+    // =========================
+
+    dailyDateHistory: [
+      {
+        locationId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Location",
+          required: true,
+        },
+
+        employeeId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Employee",
+          required: true,
+        },
+
+        // Actual attendance date
+        attendanceDate: {
+          type: Date,
+          required: true,
+        },
+
+        // CREATE / UPDATE
+        action: {
+          type: String,
+          enum: ["CREATE", "UPDATE"],
+          required: true,
+        },
+
+        // Who created or updated
+        changedBy: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+          default: null,
+        },
+
+        // Actual creation or update date and time
+        changedAt: {
+          type: Date,
+          default: Date.now,
+        },
+
+        // Changed field details
+        changes: [
+          {
+            field: {
+              type: String,
+              required: true,
+            },
+
+            oldValue: {
+              type: mongoose.Schema.Types.Mixed,
+              default: null,
+            },
+
+            newValue: {
+              type: mongoose.Schema.Types.Mixed,
+              default: null,
+            },
+          },
+        ],
+      },
+    ],
   },
   {
     timestamps: true,
