@@ -89,6 +89,7 @@ const isWeekEndDate = (date, weekEndDate) => {
 
 
 
+
 const createEmployeeAttendance = async (data, userId) => {
   const session = await mongoose.startSession();
   let result;
@@ -278,9 +279,7 @@ const createEmployeeAttendance = async (data, userId) => {
 
           const existingDay =
             employeeEntry.days.find(
-              (item) =>
-                new Date(item.date).toDateString() ===
-                new Date(day.date).toDateString()
+              (item) => item.date === day.date
             );
 
           console.log("Existing Day Found:", !!existingDay);
@@ -673,6 +672,7 @@ const createEmployeeAttendance = async (data, userId) => {
     await session.endSession();
   }
 };
+
 
 
 

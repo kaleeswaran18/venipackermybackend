@@ -52,7 +52,7 @@ const attendanceHistorySchema = new mongoose.Schema(
 const dailyAttendanceSchema = new mongoose.Schema(
   {
     date: {
-      type: Date,
+      type: String,
       required: true,
     },
 
@@ -271,7 +271,7 @@ const employeeAttendanceSchema = new mongoose.Schema(
 
         // Actual attendance date
         attendanceDate: {
-          type: Date,
+          type: String,
           required: true,
         },
 
