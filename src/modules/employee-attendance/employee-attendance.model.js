@@ -145,14 +145,17 @@ const dailyAttendanceSchema = new mongoose.Schema(
         type: Number,
         default: 0,
       },
+
       remark: {
         type: String,
         default: null,
       },
+
       sourceId: {
         type: mongoose.Schema.Types.ObjectId,
         default: () => new mongoose.Types.ObjectId(),
       },
+
       transactionId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "FinanceTransaction",
@@ -166,7 +169,7 @@ const dailyAttendanceSchema = new mongoose.Schema(
       default: null,
     },
 
-    // Daily attendance history (Existing)
+    // Daily attendance history
     history: {
       type: [attendanceHistorySchema],
       default: [],
@@ -249,7 +252,7 @@ const employeeAttendanceSchema = new mongoose.Schema(
     },
 
     // =========================
-    // DAILY DATE HISTORY (NEW)
+    // DAILY DATE HISTORY
     // =========================
 
     dailyDateHistory: [
@@ -286,7 +289,7 @@ const employeeAttendanceSchema = new mongoose.Schema(
           default: null,
         },
 
-        // Actual creation or update date and time
+        // Actual creation / update date and time
         changedAt: {
           type: Date,
           default: Date.now,
@@ -319,16 +322,24 @@ const employeeAttendanceSchema = new mongoose.Schema(
   }
 );
 
-// One attendance document for one week
+// =========================
+// UNIQUE WEEKLY ATTENDANCE
+// ONE DOCUMENT PER WEEK
+// =========================
+
 employeeAttendanceSchema.index(
   {
     weekStartDate: 1,
-    weekEndDate: 1,
   },
   {
     unique: true,
+    name: "unique_weekly_attendance",
   }
 );
+
+// =========================
+// EXPORT MODEL
+// =========================
 
 module.exports = mongoose.model(
   "EmployeeAttendance",

@@ -126,11 +126,10 @@ const createEmployeeAttendance = async (data, userId) => {
       console.log("Week Start:", weekStartDate);
       console.log("Week End:", weekEndDate);
 
-      // Find existing weekly attendance
+      // Find existing weekly attendance using unique weekStartDate
       let attendance =
         await EmployeeAttendance.findOne({
           weekStartDate,
-          weekEndDate,
         }).session(session);
 
       console.log("[3] WEEKLY ATTENDANCE SEARCH");
