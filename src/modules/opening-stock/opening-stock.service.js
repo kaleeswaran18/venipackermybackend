@@ -301,9 +301,9 @@ const getOpeningStockById = async (id) => {
  */
 
 
+
 const updateOpeningStock = async (id, data) => {
-  const openingStock =
-    await OpeningStock.findById(id);
+  const openingStock = await OpeningStock.findById(id);
 
   if (!openingStock) {
     const error = new Error("Opening stock not found");
@@ -335,21 +335,39 @@ const updateOpeningStock = async (id, data) => {
     openingStock.cubicMeter = data.cubicMeter;
   }
 
-  // Opening Stock Quantity
+  // Opening Stock Quantity Update
   if (data.quantity !== undefined) {
-    openingStock.quantity = data.quantity;
+    const quantity = Number(data.quantity);
 
+    if (!Number.isFinite(quantity) || quantity < 0) {
+      throw new Error("Invalid opening stock quantity");
+    }
+
+    openingStock.quantity = quantity;
+
+    // Maintain existing Nails / Consumables behavior
     if (
       openingStock.type === "nail" ||
       openingStock.type === "consumable"
     ) {
-      openingStock.currentStock = data.quantity;
+      openingStock.currentStock = quantity;
     }
   }
 
   // Current Stock Update
   if (data.currentStock !== undefined) {
-    openingStock.currentStock = data.currentStock;
+    const currentStock = Number(data.currentStock);
+
+    if (!Number.isFinite(currentStock) || currentStock < 0) {
+      throw new Error("Invalid current stock quantity");
+    }
+
+    openingStock.set(
+      "currentStock",
+      currentStock
+    );
+
+    openingStock.markModified("currentStock");
   }
 
   if (data.unit !== undefined) {
@@ -358,8 +376,12 @@ const updateOpeningStock = async (id, data) => {
 
   await openingStock.save();
 
-  return openingStock;
+  // Return updated database record
+  const updatedStock = await OpeningStock.findById(id);
+
+  return updatedStock;
 };
+
 
 
 /*
