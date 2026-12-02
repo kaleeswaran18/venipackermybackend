@@ -58,6 +58,7 @@ const createEmployee = async (data) => {
     await generateEmployeeCode();
 
   // Create employee
+  // Mudhal wage-um history-la joiningDate-oda save aagum
   const employee = await Employee.create({
     employeeCode,
     name,
@@ -66,6 +67,12 @@ const createEmployee = async (data) => {
     joiningDate,
     dailyWage,
     isActive,
+    wageHistory: [
+      {
+        wage: Number(dailyWage),
+        effectiveFrom: joiningDate,
+      },
+    ],
   });
 
   return employee;
@@ -154,9 +161,35 @@ const updateEmployee = async (
       data.joiningDate;
   }
 
+  // =====================================
+  // DAILY WAGE + HISTORY
+  // Wage maariruntha mattum history update
+  // =====================================
+
   if (data.dailyWage !== undefined) {
-    employee.dailyWage =
-      data.dailyWage;
+    const newWage = Number(data.dailyWage);
+
+    if (Number.isNaN(newWage) || newWage < 0) {
+      throw new Error("Invalid daily wage");
+    }
+
+    if (newWage !== employee.dailyWage) {
+      // Pazhaya employees-ku history empty-na,
+      // pazhaya wage-ai joiningDate-oda mudhal save pannum
+      if (employee.wageHistory.length === 0) {
+        employee.wageHistory.push({
+          wage: employee.dailyWage,
+          effectiveFrom: employee.joiningDate,
+        });
+      }
+
+      employee.dailyWage = newWage;
+
+      employee.wageHistory.push({
+        wage: newWage,
+        effectiveFrom: new Date(),
+      });
+    }
   }
 
   if (data.isActive !== undefined) {
