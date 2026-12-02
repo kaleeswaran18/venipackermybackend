@@ -63,8 +63,12 @@ const updateOpeningStockSchema = Joi.object({
     .hex()
     .length(24),
 
-  // Used Item
+  // Opening Stock Quantity
   quantity: Joi.number()
+    .min(0),
+
+  // Current Stock
+  currentStock: Joi.number()
     .min(0),
 
   unit: Joi.string()
