@@ -300,6 +300,7 @@ const getOpeningStockById = async (id) => {
  * ==========================================
  */
 
+
 const updateOpeningStock = async (id, data) => {
   const openingStock =
     await OpeningStock.findById(id);
@@ -334,6 +335,7 @@ const updateOpeningStock = async (id, data) => {
     openingStock.cubicMeter = data.cubicMeter;
   }
 
+  // Opening Stock Quantity
   if (data.quantity !== undefined) {
     openingStock.quantity = data.quantity;
 
@@ -345,6 +347,11 @@ const updateOpeningStock = async (id, data) => {
     }
   }
 
+  // Current Stock Update
+  if (data.currentStock !== undefined) {
+    openingStock.currentStock = data.currentStock;
+  }
+
   if (data.unit !== undefined) {
     openingStock.unit = data.unit;
   }
@@ -353,6 +360,7 @@ const updateOpeningStock = async (id, data) => {
 
   return openingStock;
 };
+
 
 /*
  * ==========================================
