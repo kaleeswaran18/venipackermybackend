@@ -302,55 +302,72 @@ const getOpeningStockById = async (id) => {
 
 
 
+
 const updateOpeningStock = async (id, data) => {
+  console.log("\n========== UPDATE OPENING STOCK START ==========");
+  console.log("1. Received ID:", id);
+  console.log("2. Received Data:", JSON.stringify(data, null, 2));
+
   const openingStock = await OpeningStock.findById(id);
 
+  console.log(
+    "3. Existing Opening Stock:",
+    openingStock ? openingStock.toObject() : null
+  );
+
   if (!openingStock) {
+    console.log("ERROR: Opening stock not found");
+
     const error = new Error("Opening stock not found");
     error.statusCode = 404;
     throw error;
   }
 
+  const updateData = {};
+
   if (data.location !== undefined) {
-    openingStock.location = data.location;
+    updateData.location = data.location;
   }
 
   if (data.type !== undefined) {
-    openingStock.type = data.type;
+    updateData.type = data.type;
   }
 
   if (data.category !== undefined) {
-    openingStock.category = data.category;
+    updateData.category = data.category;
   }
 
   if (data.referenceId !== undefined) {
-    openingStock.referenceId = data.referenceId;
+    updateData.referenceId = data.referenceId;
   }
 
   if (data.cft !== undefined) {
-    openingStock.cft = data.cft;
+    updateData.cft = data.cft;
   }
 
   if (data.cubicMeter !== undefined) {
-    openingStock.cubicMeter = data.cubicMeter;
+    updateData.cubicMeter = data.cubicMeter;
   }
 
-  // Opening Stock Quantity Update
+  // Opening Stock Quantity
   if (data.quantity !== undefined) {
     const quantity = Number(data.quantity);
 
+    console.log("4. Received Quantity:", quantity);
+
     if (!Number.isFinite(quantity) || quantity < 0) {
+      console.log("ERROR: Invalid opening stock quantity");
       throw new Error("Invalid opening stock quantity");
     }
 
-    openingStock.quantity = quantity;
+    updateData.quantity = quantity;
 
-    // Maintain existing Nails / Consumables behavior
-    if (
-      openingStock.type === "nail" ||
-      openingStock.type === "consumable"
-    ) {
-      openingStock.currentStock = quantity;
+    const type = data.type ?? openingStock.type;
+
+    console.log("5. Stock Type:", type);
+
+    if (type === "nail" || type === "consumable") {
+      updateData.currentStock = quantity;
     }
   }
 
@@ -358,29 +375,47 @@ const updateOpeningStock = async (id, data) => {
   if (data.currentStock !== undefined) {
     const currentStock = Number(data.currentStock);
 
+    console.log("6. Received Current Stock:", currentStock);
+
     if (!Number.isFinite(currentStock) || currentStock < 0) {
+      console.log("ERROR: Invalid current stock quantity");
       throw new Error("Invalid current stock quantity");
     }
 
-    openingStock.set(
-      "currentStock",
-      currentStock
-    );
-
-    openingStock.markModified("currentStock");
+    updateData.currentStock = currentStock;
   }
 
   if (data.unit !== undefined) {
-    openingStock.unit = data.unit;
+    updateData.unit = data.unit;
   }
 
-  await openingStock.save();
+  console.log(
+    "7. Final Update Data:",
+    JSON.stringify(updateData, null, 2)
+  );
 
-  // Return updated database record
-  const updatedStock = await OpeningStock.findById(id);
+  // Direct MongoDB Update
+  const updatedStock = await OpeningStock.findByIdAndUpdate(
+    id,
+    {
+      $set: updateData
+    },
+    {
+      new: true,
+      runValidators: true
+    }
+  );
+
+  console.log(
+    "8. MongoDB Updated Document:",
+    updatedStock ? updatedStock.toObject() : null
+  );
+
+  console.log("========== UPDATE OPENING STOCK END ==========\n");
 
   return updatedStock;
 };
+
 
 
 
