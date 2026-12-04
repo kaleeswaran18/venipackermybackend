@@ -6,8 +6,11 @@ const dailyHistoryService = require("./daily-history.service");
 
 const createDailyHistory = async (req, res, next) => {
   try {
+    console.log("Backend received createDailyHistory:",req.body.date);   // debug
+
+    const { date } = req.body;
     const dailyHistory =
-      await dailyHistoryService.createDailyHistory();
+      await dailyHistoryService.createDailyHistory(date);
 
     res.status(201).json({
       success: true,
@@ -26,8 +29,11 @@ const createDailyHistory = async (req, res, next) => {
 
 const getTodayDailyHistory = async (req, res, next) => {
   try {
+     console.log("Backend received getTodayDailyHistory:", req.body,req.query,req.params);   // debug
+
+    const { date } = req.query;
     const dailyHistory =
-      await dailyHistoryService.getTodayDailyHistory();
+      await dailyHistoryService.getTodayDailyHistory(date);
 
     res.status(200).json({
       success: true,

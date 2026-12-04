@@ -83,19 +83,20 @@ const getEmployeeAttendanceById = async (
 // GET TODAY LOCATION-WISE ATTENDANCE SUMMARY
 // =========================
 
-const getTodayLocationAttendanceSummary = async (
-  req,
-  res,
-  next
-) => {
+const getTodayLocationAttendanceSummary = async (req, res, next) => {
   try {
+    console.log("Backend received:", req.query.date); // debug
+
     const summary =
-      await employeeAttendanceService.getTodayLocationAttendanceSummary();
+      await employeeAttendanceService.getTodayLocationAttendanceSummary(
+        req.query.date
+      );
+
+    console.log("Backend sending:", summary); // debug
 
     res.status(200).json({
       success: true,
-      message:
-        "Today's location-wise attendance fetched successfully",
+      message: "Today's location-wise attendance fetched successfully",
       data: summary,
     });
   } catch (error) {

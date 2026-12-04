@@ -42,7 +42,22 @@ const Consumable = require(
 // CREATE DAILY HISTORY
 // ================================================
 
-const createDailyHistory = async () => {
+const createDailyHistory = async (dateInput) => {
+  // dateInput = frontend la irundhu varra date ("YYYY-MM-DD")
+  console.log("createDailyHistory called with dateInput:", dateInput);
+  let targetDate;
+
+  if (dateInput) {
+    const [y, m, d] = dateInput.split("-").map(Number);
+    targetDate = new Date(y, m - 1, d);
+  } else {
+    targetDate = new Date();
+  }
+
+  if (isNaN(targetDate.getTime())) {
+    throw new Error("Invalid date");
+  }
+
   const session = await mongoose.startSession();
 
   try {
@@ -50,15 +65,13 @@ const createDailyHistory = async () => {
 
     await session.withTransaction(async () => {
       // --------------------------------
-      // STEP 1: Check Today's Record
+      // STEP 1: Check Selected Date Record
       // --------------------------------
 
-      const today = new Date();
-
-      const startOfDay = new Date(today);
+      const startOfDay = new Date(targetDate);
       startOfDay.setHours(0, 0, 0, 0);
 
-      const endOfDay = new Date(today);
+      const endOfDay = new Date(targetDate);
       endOfDay.setHours(23, 59, 59, 999);
 
       const existingHistory = await DailyHistory.findOne({
@@ -78,11 +91,11 @@ const createDailyHistory = async () => {
       }
 
       // --------------------------------
-      // STEP 3: Create DailyHistory
+      // STEP 3: Create DailyHistory (selected date ku)
       // --------------------------------
 
       const [dailyHistory] = await DailyHistory.create([{
-        date: new Date(),
+        date: startOfDay,
         attendance: [],
         production: [],
         consumption: [],
@@ -834,19 +847,35 @@ const enrichHistoryData = (
 // GET TODAY DAILY HISTORY
 // ================================================
 
-const getTodayDailyHistory = async () => {
+const getTodayDailyHistory = async (dateInput) => {
   // --------------------------------
-  // STEP 1: Get today's date
+  // STEP 1: Get selected date
+  // (date anuppalana today)
   // --------------------------------
 
-  const startOfDay = new Date();
+  let targetDate;
+
+  if (dateInput) {
+    const [y, m, d] = dateInput.split("-").map(Number);
+    targetDate = new Date(y, m - 1, d);
+  } else {
+    targetDate = new Date();
+  }
+
+  if (isNaN(targetDate.getTime())) {
+    const error = new Error("Invalid date");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const startOfDay = new Date(targetDate);
   startOfDay.setHours(0, 0, 0, 0);
 
-  const endOfDay = new Date();
+  const endOfDay = new Date(targetDate);
   endOfDay.setHours(23, 59, 59, 999);
 
   // --------------------------------
-  // STEP 2: Find today's DailyHistory
+  // STEP 2: Find selected date's DailyHistory
   // --------------------------------
 
   const dailyHistory =
@@ -881,14 +910,10 @@ const getTodayDailyHistory = async () => {
   // STEP 3: Check DailyHistory
   // --------------------------------
 
+  // Record illati error illa, null return pannum
+  // (frontend "Create Daily History" message kaattum)
   if (!dailyHistory) {
-    const error = new Error(
-      "Today's daily history not found"
-    );
-
-    error.statusCode = 404;
-
-    throw error;
+    return null;
   }
 
   // --------------------------------
@@ -984,7 +1009,7 @@ const getTodayDailyHistory = async () => {
   }
 
   // --------------------------------
-  // STEP 5: Return today's history
+  // STEP 5: Return selected date's history
   // --------------------------------
 
   return dailyHistory;

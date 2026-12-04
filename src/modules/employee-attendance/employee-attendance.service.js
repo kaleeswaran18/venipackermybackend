@@ -1169,7 +1169,25 @@ const deleteEmployeeAttendance = async (
 // GET TODAY LOCATION-WISE ATTENDANCE SUMMARY
 // ========================================
 
-const getTodayLocationAttendanceSummary = async (date = new Date()) => {
+const getTodayLocationAttendanceSummary = async (dateInput) => {
+  // --------------------------------
+  // STEP 1: Date normalize
+  // date anuppalana inniku date (local YYYY-MM-DD)
+  // --------------------------------
+
+  const date = dateInput || new Date().toLocaleDateString("en-CA");
+
+  const [y, m, d] = date.split("-").map(Number);
+  const targetDate = new Date(y, m - 1, d);
+
+  if (isNaN(targetDate.getTime())) {
+    const error = new Error("Invalid date");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const targetDateString = targetDate.toDateString();
+
   const {
     weekStartDate,
     weekEndDate,
@@ -1192,7 +1210,7 @@ const getTodayLocationAttendanceSummary = async (date = new Date()) => {
     });
   });
 
-  // Find current week's attendance document
+  // Find selected date's week attendance document
   const attendance = await EmployeeAttendance.findOne({
     weekStartDate,
     weekEndDate,
@@ -1210,10 +1228,9 @@ const getTodayLocationAttendanceSummary = async (date = new Date()) => {
   // Scan all employee attendance records
   for (const locationEntry of attendance.locations || []) {
     for (const employeeEntry of locationEntry.employees || []) {
+      // Selected date record
       const todayRecord = (employeeEntry.days || []).find(
-        (day) =>
-          new Date(day.date).toDateString() ===
-          new Date(date).toDateString()
+        (day) => new Date(day.date).toDateString() === targetDateString
       );
 
       if (!todayRecord) continue;

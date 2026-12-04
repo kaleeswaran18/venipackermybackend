@@ -28,7 +28,7 @@ router.post(
   "/",
   authMiddleware,
   roleMiddleware("admin", "owner"),
-  validate(createDailyHistorySchema),
+
   createDailyHistory
 );
 
