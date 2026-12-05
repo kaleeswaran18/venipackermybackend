@@ -29,6 +29,10 @@ const createEmployeeSchema = Joi.object({
     .min(0)
     .required(),
 
+  workingCategory: Joi.string()
+    .trim()
+    .required(),
+
   isActive: Joi.boolean()
     .optional(),
 });
@@ -61,6 +65,10 @@ const updateEmployeeSchema = Joi.object({
 
   dailyWage: Joi.number()
     .min(0)
+    .optional(),
+
+  workingCategory: Joi.string()
+    .trim()
     .optional(),
 
   isActive: Joi.boolean()
