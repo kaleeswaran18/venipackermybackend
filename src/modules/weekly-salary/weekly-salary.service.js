@@ -37,6 +37,7 @@ const getWeekRange = (date) => {
 // CALCULATE EMPLOYEE SALARY
 // =========================
 
+
 const calculateEmployeeSalary = (
   employee,
   employeeAttendance
@@ -46,6 +47,7 @@ const calculateEmployeeSalary = (
   let leaveDays = 0;
   let totalWorkingHours = 0;
   let totalOTHours = 0;
+  let totalOTAmount = 0;
   let totalAdvance = 0;
 
   employeeAttendance.days.forEach((day) => {
@@ -64,8 +66,21 @@ const calculateEmployeeSalary = (
     totalWorkingHours +=
       Number(day.workingHours || 0);
 
-    totalOTHours +=
-      Number(day.otHours || 0);
+    const otHours = Number(day.otHours || 0);
+
+    totalOTHours += otHours;
+
+    // =========================
+    // DAILY OT CALCULATION
+    // 1 TO 4 HOURS = ₹50 PER HOUR
+    // 5 OR MORE HOURS = DAILY WAGE
+    // =========================
+
+    if (otHours >= 5) {
+      totalOTAmount += Number(employee.dailyWage || 0);
+    } else {
+      totalOTAmount += otHours * 50;
+    }
 
     totalAdvance +=
       Number(day.advance?.amount || 0);
@@ -82,14 +97,10 @@ const calculateEmployeeSalary = (
     halfDays * (dailyWage / 2);
 
   // =========================
-  // OT CALCULATION
-  // 9 HOURS = DAILY WAGE
+  // OT AMOUNT
   // =========================
 
-  const hourlyRate = dailyWage / 9;
-
-  const otAmount =
-    totalOTHours * hourlyRate;
+  const otAmount = totalOTAmount;
 
   // =========================
   // GROSS SALARY
@@ -123,6 +134,7 @@ const calculateEmployeeSalary = (
     finalPayable,
   };
 };
+
 
 // =========================
 // PROCESS ONE EMPLOYEE
