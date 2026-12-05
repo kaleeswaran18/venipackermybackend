@@ -38,6 +38,7 @@ const createEmployee = async (data) => {
     phone,
     permanentLocationId,
     joiningDate,
+    workingCategory,
     dailyWage,
     isActive,
   } = data;
@@ -58,13 +59,14 @@ const createEmployee = async (data) => {
     await generateEmployeeCode();
 
   // Create employee
-  // Mudhal wage-um history-la joiningDate-oda save aagum
+  // Initial wage history saved with joiningDate
   const employee = await Employee.create({
     employeeCode,
     name,
     phone,
     permanentLocationId,
     joiningDate,
+    workingCategory,
     dailyWage,
     isActive,
     wageHistory: [
@@ -159,6 +161,15 @@ const updateEmployee = async (
   if (data.joiningDate !== undefined) {
     employee.joiningDate =
       data.joiningDate;
+  }
+
+  // =====================================
+  // WORKING CATEGORY
+  // =====================================
+
+  if (data.workingCategory !== undefined) {
+    employee.workingCategory =
+      data.workingCategory;
   }
 
   // =====================================

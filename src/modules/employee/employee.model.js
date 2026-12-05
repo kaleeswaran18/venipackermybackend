@@ -8,13 +8,11 @@ const wageHistorySchema = new mongoose.Schema(
       min: 0,
     },
 
-    // Indha date-la irundhu indha wage
     effectiveFrom: {
       type: Date,
       required: true,
     },
 
-    // Entry eppo system-la pottaanga
     changedAt: {
       type: Date,
       default: Date.now,
@@ -55,6 +53,13 @@ const employeeSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Working Category
+    workingCategory: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+
     // Current wage
     dailyWage: {
       type: Number,
@@ -62,7 +67,7 @@ const employeeSchema = new mongoose.Schema(
       min: 0,
     },
 
-    // Wage maaritha ella history
+    // Wage history
     wageHistory: {
       type: [wageHistorySchema],
       default: [],
