@@ -13,7 +13,7 @@ const stockType = Joi.string()
   .valid("item", "nail", "consumable");
 
 const unit = Joi.string()
-  .valid("kg", "g", "pcs");
+  .valid("kg", "g", "pcs",'roll','pkt');
 
 // ==========================================
 // CREATE STOCK TRANSFER VALIDATION

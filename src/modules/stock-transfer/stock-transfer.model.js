@@ -49,7 +49,7 @@ const stockTransferSchema = new mongoose.Schema(
 
     unit: {
       type: String,
-      enum: ["kg", "g", "pcs"],
+      enum: ["kg", "g", "pcs", "roll", "pkt"],
     },
 
     pieces: [
