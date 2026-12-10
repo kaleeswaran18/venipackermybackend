@@ -105,7 +105,7 @@ const financeTransactionSchema = new mongoose.Schema(
     // Automatic Transaction Source Details
     sourceModule: {
       type: String,
-      enum: ["purchase", "customer_delivery", "property",'vehicle-expense','staffsalary','staffadvancesalary','employeeadvancesalary',"individualorderpayment",'bulkorderpayment','other',"contract-work"],
+      enum: ["purchase", "customer_delivery", "property",'vehicle-expense','staffsalary','staffadvancesalary','employeeadvancesalary',"individualorderpayment",'bulkorderpayment','other',"contract-work",'purchaseBulkPayment'],
       required: function () {
         return this.entryMode === "automatic";
       },
