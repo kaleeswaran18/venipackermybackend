@@ -187,6 +187,26 @@ const purchaseSchema = new mongoose.Schema(
         },
 
         // =========================
+        // NEW: Payment Source
+        // =========================
+
+        paymentSource: {
+          type: String,
+          enum: ["individual", "bulk"],
+          default: "individual",
+        },
+
+        // =========================
+        // NEW: Bulk Payment Reference
+        // =========================
+
+        bulkPaymentId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "PurchaseBulkPayment",
+          default: null,
+        },
+
+        // =========================
         // Payment Edit History
         // =========================
 
