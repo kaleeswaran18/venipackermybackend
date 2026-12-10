@@ -322,7 +322,7 @@ const syncBulkFinanceTransaction = async ({
 
   const financeData = {
     amount: bulkPayment.amount,
-    transactionDate: bulkPayment.paymentDate,
+    transactionDate: new Date(),
     paymentMethod: PAYMENT_MODES[bulkPayment.paymentMode],
     paymentReference: bulkPayment.referenceNumber,
     description: `Purchase Bulk Payment - ${bulkPayment.supplierName}`,
