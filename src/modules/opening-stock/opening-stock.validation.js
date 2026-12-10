@@ -33,7 +33,7 @@ const createOpeningStockSchema = Joi.object({
     .min(0),
 
   unit: Joi.string()
-    .valid("kg", "g", "pcs"),
+    .valid("kg", "g", "pcs",'roll','pkt'),
 
   // New Item
   cft: Joi.number()
@@ -72,7 +72,7 @@ const updateOpeningStockSchema = Joi.object({
     .min(0),
 
   unit: Joi.string()
-    .valid("kg", "g", "pcs"),
+    .valid("kg", "g", "pcs",'roll','pkt'),
 
   // New Item
   cft: Joi.number()
