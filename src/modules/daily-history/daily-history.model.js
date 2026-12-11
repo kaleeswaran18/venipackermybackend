@@ -142,6 +142,8 @@ const dailyHistorySchema = new mongoose.Schema(
                 "g",
                 "pcs",
                 "ltr",
+                'roll',
+                'pkt'
               ],
             },
 
@@ -246,6 +248,8 @@ const dailyHistorySchema = new mongoose.Schema(
             "pcs",
             "ltr",
             "boxes",
+            'roll',
+            'pkt'
           ],
         },
       },
