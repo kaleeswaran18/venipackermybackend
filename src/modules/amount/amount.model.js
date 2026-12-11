@@ -4,12 +4,12 @@ const mongoose = require("mongoose");
 const amountHistorySchema = new mongoose.Schema(
   {
     previousAmount: {
-      type: Number,
+      type: mongoose.Schema.Types.Decimal128,
       required: true,
     },
 
     newAmount: {
-      type: Number,
+      type: mongoose.Schema.Types.Decimal128,
       required: true,
     },
 
@@ -42,10 +42,10 @@ const amountSchema = new mongoose.Schema(
     },
 
     amount: {
-      type: Number,
+      type: mongoose.Schema.Types.Decimal128,
       required: true,
       min: 0,
-      default: 0,
+      default: "0.00",
     },
 
     history: {

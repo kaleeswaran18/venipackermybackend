@@ -13,6 +13,23 @@ const validateObjectId = (id, fieldName) => {
 };
 
 // =========================
+// VALIDATE AMOUNT
+// =========================
+
+const validateAmount = (value) => {
+  if (
+    typeof value !== "string" ||
+    !/^\d+(\.\d+)?$/.test(value) ||
+    !Number.isFinite(Number(value))
+  ) {
+    throw new Error("Amount must be a valid non-negative number");
+  }
+
+  // Return the original string without changing its decimal format.
+  return value;
+};
+
+// =========================
 // CHECK DUPLICATE
 // =========================
 
@@ -50,22 +67,14 @@ const createAmount = async (data) => {
   validateObjectId(categoryId, "category ID");
   validateObjectId(fieldNameId, "field name ID");
 
-  if (
-    amount === undefined ||
-    amount === null ||
-    typeof amount !== "number" ||
-    !Number.isFinite(amount) ||
-    amount < 0
-  ) {
-    throw new Error("Amount must be a valid non-negative number");
-  }
+  validateAmount(amount);
 
   await checkDuplicate(categoryId, fieldNameId);
 
   const newAmount = await Amount.create({
     categoryId,
     fieldNameId,
-    amount,
+    amount, // Original value: "25.20"
   });
 
   return newAmount;
@@ -137,7 +146,6 @@ const updateAmount = async (
     validateObjectId(data.fieldNameId, "field name ID");
   }
 
-  // Check duplicate category + field name
   if (
     newCategoryId.toString() !== amount.categoryId.toString() ||
     newFieldNameId.toString() !== amount.fieldNameId.toString()
@@ -149,27 +157,21 @@ const updateAmount = async (
     );
   }
 
-  // Update category ID
   if (data.categoryId !== undefined) {
     amount.categoryId = data.categoryId;
   }
 
-  // Update field name ID
   if (data.fieldNameId !== undefined) {
     amount.fieldNameId = data.fieldNameId;
   }
 
   // Amount history ONLY when amount changes
   if (data.amount !== undefined) {
-    if (
-      typeof data.amount !== "number" ||
-      !Number.isFinite(data.amount) ||
-      data.amount < 0
-    ) {
-      throw new Error("Amount must be a valid non-negative number");
-    }
+    validateAmount(data.amount);
 
-    if (data.amount !== amount.amount) {
+    const previousAmount = amount.amount.toString();
+
+    if (data.amount !== previousAmount) {
       amount.history.push({
         previousAmount: amount.amount,
         newAmount: data.amount,
@@ -181,7 +183,6 @@ const updateAmount = async (
     }
   }
 
-  // Update active status
   if (data.isActive !== undefined) {
     amount.isActive = data.isActive;
   }
