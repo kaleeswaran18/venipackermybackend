@@ -25,6 +25,7 @@ const dailyLogRoutes = require("./modules/daily-logs/daily-log.routes");
 const bulkPaymentRoutes = require(
   "./modules/customerDelivery/bulkPayment.routes"
 );
+const amountRoutes = require("./modules/amount/amount.routes");
 const employeeRoutes = require("./modules/employee/employee.routes");
 const finishedMaterialStockRoutes = require(
   "./modules/finished-material-stock/finishedMaterialStock.routes"
@@ -132,6 +133,7 @@ app.use(
   "/api/stock-transactions",
   stockTransactionRoutes
 );
+app.use("/api/amounts", amountRoutes);
 app.use("/api/daily-logs", dailyLogRoutes);
 app.use(
   "/api/finance-categories",
