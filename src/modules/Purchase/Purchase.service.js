@@ -805,16 +805,20 @@ const getPurchases = async () => {
 // =========================
 
 
+
 const getPurchaseById = async (id) => {
   const purchase = await Purchase.findById(id)
+
     // Purchase Details
     .populate("location")
     .populate("category")
+    .populate("referenceId")
     .populate("openingStockId")
     .populate("openingStockIds")
 
     // Multiple Stock Items
     .populate("stockItems.category")
+    .populate("stockItems.referenceId")
     .populate("stockItems.openingStockId")
 
     // Piece Size Details
@@ -827,6 +831,7 @@ const getPurchaseById = async (id) => {
 
   return purchase;
 };
+
 
 
 // =========================

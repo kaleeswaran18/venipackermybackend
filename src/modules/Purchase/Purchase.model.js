@@ -22,6 +22,18 @@ const purchaseStockItemSchema = new mongoose.Schema(
     referenceId: {
       type: mongoose.Schema.Types.ObjectId,
       required: true,
+      ref: function () {
+        switch (this.type) {
+          case "item":
+            return "Item";
+          case "nail":
+            return "Nail";
+          case "consumable":
+            return "Consumable";
+          default:
+            return null;
+        }
+      },
     },
 
     quantity: {
@@ -130,7 +142,6 @@ const purchaseSchema = new mongoose.Schema(
     },
 
     // Legacy single stock fields
-    // Keep for existing records and compatibility
     type: {
       type: String,
       enum: ["item", "nail", "consumable"],
@@ -146,6 +157,18 @@ const purchaseSchema = new mongoose.Schema(
     referenceId: {
       type: mongoose.Schema.Types.ObjectId,
       required: true,
+      ref: function () {
+        switch (this.type) {
+          case "item":
+            return "Item";
+          case "nail":
+            return "Nail";
+          case "consumable":
+            return "Consumable";
+          default:
+            return null;
+        }
+      },
     },
 
     quantity: {
