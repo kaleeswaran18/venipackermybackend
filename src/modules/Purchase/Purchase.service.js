@@ -839,6 +839,7 @@ const getPurchaseById = async (id) => {
 // =========================
 
 
+
 const updatePurchase = async (id, data, userId) => {
   const session = await mongoose.startSession();
 
@@ -846,389 +847,908 @@ const updatePurchase = async (id, data, userId) => {
     let updatedPurchase;
 
     await session.withTransaction(async () => {
+
       // =========================
       // 1. Find Existing Purchase
       // =========================
 
       const purchase = await Purchase.findById(id).session(session);
 
-  if (!purchase) {
-    throw new Error("Purchase not found");
-  }
-
-  // =========================
-  // Helper Functions
-  // =========================
-
-  const normalizeDateToMinute = (value) => {
-    const timestamp = new Date(value).getTime();
-
-    if (!Number.isFinite(timestamp)) {
-      return null;
-    }
-
-    return Math.floor(timestamp / 60000);
-  };
-
-  const normalizeId = (value) =>
-    value?._id?.toString() || value?.toString() || "";
-
-  const normalizePieces = (pieces = []) =>
-    pieces.map((piece) => ({
-      pieceSizeId: normalizeId(piece.pieceSizeId),
-      width: Number(piece.width || 0),
-      inch: Number(piece.inch || 0),
-      height: Number(piece.height || 0),
-      count: Number(piece.count || 0),
-    }));
-
-  // =========================
-  // 2. Store Old Purchase Data
-  // =========================
-
-  const oldPurchaseData = {
-    location: purchase.location,
-    type: purchase.type,
-    category: purchase.category,
-    referenceId: purchase.referenceId,
-    quantity: purchase.quantity,
-    unit: purchase.unit,
-    cft: purchase.cft,
-    cubicMeter: purchase.cubicMeter,
-    pieces: purchase.pieces.map((piece) => ({
-      pieceSizeId: piece.pieceSizeId,
-      width: piece.width,
-      inch: piece.inch,
-      height: piece.height,
-      count: piece.count,
-    })),
-  };
-
-  const oldPurchaseSnapshot = {
-    ...oldPurchaseData,
-    purchaseNo: purchase.purchaseNo,
-    purchaseDate: purchase.purchaseDate,
-    supplierName: purchase.supplierName,
-    supplierPhone: purchase.supplierPhone,
-    supplierAddress: purchase.supplierAddress,
-    amount: purchase.amount,
-    taxAmount: purchase.taxAmount,
-    totalAmount: purchase.totalAmount,
-    paidAmount: purchase.paidAmount,
-    pendingAmount: purchase.pendingAmount,
-    paymentStatus: purchase.paymentStatus,
-  };
-
-  // =========================
-  // 3. Prepare New Purchase Data
-  // =========================
-
-  const newPurchaseData = {
-    location: data.location ?? purchase.location,
-    type: data.type ?? purchase.type,
-
-    category:
-      data.category !== undefined
-        ? data.category
-        : purchase.category,
-
-    referenceId: data.referenceId ?? purchase.referenceId,
-
-    quantity: data.quantity ?? purchase.quantity,
-    unit: data.unit ?? purchase.unit,
-
-    cft: data.cft ?? purchase.cft,
-    cubicMeter: data.cubicMeter ?? purchase.cubicMeter,
-
-    pieces: data.pieces ?? purchase.pieces,
-  };
-
-  // =========================
-  // 4. Validate New Data
-  // =========================
-
-  await validateLocation(newPurchaseData.location, session);
-
-  await validateReference({
-    type: newPurchaseData.type,
-    category: newPurchaseData.category,
-    referenceId: newPurchaseData.referenceId,
-    session,
-  });
-
-  // =========================
-  // 5. Find Old Opening Stock
-  // =========================
-
-  const oldOpeningStock = await OpeningStock.findById(
-    purchase.openingStockId
-  ).session(session);
-
-  if (!oldOpeningStock) {
-    throw new Error("Old opening stock not found");
-  }
-
-  // =========================
-  // 6. Find New Opening Stock
-  // =========================
-
-  let newOpeningStock = await findOpeningStock({
-    location: newPurchaseData.location,
-    type: newPurchaseData.type,
-    category: newPurchaseData.category,
-    referenceId: newPurchaseData.referenceId,
-    session,
-  });
-
-  if (!newOpeningStock) {
-    throw new Error("New opening stock not found");
-  }
-
-  const sameOpeningStock =
-    oldOpeningStock._id.toString() ===
-    newOpeningStock._id.toString();
-
-  if (sameOpeningStock) {
-    newOpeningStock = oldOpeningStock;
-  }
-
-  // =========================
-  // 7. Calculate Amount Details
-  // =========================
-
-  const newAmount =
-    data.amount !== undefined
-      ? Number(data.amount)
-      : purchase.amount;
-
-  const newTaxAmount =
-    data.taxAmount !== undefined
-      ? Number(data.taxAmount)
-      : purchase.taxAmount;
-
-  const newTotalAmount =
-    data.totalAmount !== undefined
-      ? Number(data.totalAmount)
-      : newAmount + newTaxAmount;
-
-  if (
-    !Number.isFinite(newAmount) ||
-    !Number.isFinite(newTaxAmount) ||
-    !Number.isFinite(newTotalAmount) ||
-    newAmount < 0 ||
-    newTaxAmount < 0 ||
-    newTotalAmount < 0
-  ) {
-    throw new Error("Invalid purchase amount details");
-  }
-
-  // =========================
-  // 8. Section-wise Change Detection
-  // =========================
-
-  // Purchase Details
-
-  const oldPurchaseDate = new Date(purchase.purchaseDate);
-
-  const updatedPurchaseDate = new Date(
-    data.purchaseDate ?? purchase.purchaseDate
-  );
-
-  const purchaseDetailsChanged =
-    purchase.purchaseNo !==
-      (data.purchaseNo ?? purchase.purchaseNo) ||
-
-    normalizeDateToMinute(oldPurchaseDate) !==
-      normalizeDateToMinute(updatedPurchaseDate);
-
-
-      const purchaseNoChanged =
-  purchase.purchaseNo !==
-  (data.purchaseNo ?? purchase.purchaseNo);
-  // Stock Details
-
-  const stockChanged =
-    normalizeId(purchase.location) !==
-      normalizeId(newPurchaseData.location) ||
-
-    purchase.type !== newPurchaseData.type ||
-
-    normalizeId(purchase.category) !==
-      normalizeId(newPurchaseData.category) ||
-
-    normalizeId(purchase.referenceId) !==
-      normalizeId(newPurchaseData.referenceId) ||
-
-    Number(purchase.quantity || 0) !==
-      Number(newPurchaseData.quantity || 0) ||
-
-    (purchase.unit || "") !==
-      (newPurchaseData.unit || "") ||
-
-    Number(purchase.cft || 0) !==
-      Number(newPurchaseData.cft || 0) ||
-
-    Number(purchase.cubicMeter || 0) !==
-      Number(newPurchaseData.cubicMeter || 0) ||
-
-    JSON.stringify(normalizePieces(purchase.pieces)) !==
-      JSON.stringify(normalizePieces(newPurchaseData.pieces));
-
-  // Supplier Details
-
-  const supplierChanged =
-    (purchase.supplierName || "") !==
-      (data.supplierName ?? purchase.supplierName ?? "") ||
-
-    (purchase.supplierPhone || "") !==
-      (data.supplierPhone ?? purchase.supplierPhone ?? "") ||
-
-    (purchase.supplierAddress || "") !==
-      (data.supplierAddress ?? purchase.supplierAddress ?? "");
-
-  // Amount Details
-
-  const amountChanged =
-    Number(purchase.amount || 0) !== newAmount ||
-
-    Number(purchase.taxAmount || 0) !== newTaxAmount ||
-
-    Number(purchase.totalAmount || 0) !== newTotalAmount;
-console.log("PURCHASE HISTORY DEBUG", {
-  oldPurchaseNo: purchase.purchaseNo,
-  incomingPurchaseNo: data.purchaseNo,
-  oldPurchaseDate: purchase.purchaseDate,
-  incomingPurchaseDate: data.purchaseDate,
-  purchaseDetailsChanged,
-  supplierChanged,
-  amountChanged,
-});
-  // Purchase Remarks
-
-  const remarksChanged =
-    (purchase.remarks || "") !==
-      (data.remarks ?? purchase.remarks ?? "");
-
-  // =========================
-  // 9. Payment Mode Mapping
-  // =========================
-
-  const paymentModeMap = {
-    Cash: "cash",
-    UPI: "upi",
-    "Bank Transfer": "bank_transfer",
-    Cheque: "cheque",
-  };
-
-  // =========================
-  // 10. Process Payment History
-  // =========================
-
-  const incomingPayments = Array.isArray(data.paymentHistory)
-    ? data.paymentHistory
-    : [];
-
-  const newPayments = [];
-
-  for (const incomingPayment of incomingPayments) {
-    // -------------------------
-    // Existing Payment
-    // -------------------------
-
-    if (incomingPayment._id) {
-      const existingPayment = purchase.paymentHistory.id(
-        incomingPayment._id
+      if (!purchase) {
+        throw new Error("Purchase not found");
+      }
+
+      // =========================
+      // 2. Helper Functions
+      // =========================
+
+      const normalizeDateToMinute = (value) => {
+        const timestamp = new Date(value).getTime();
+
+        if (!Number.isFinite(timestamp)) {
+          return null;
+        }
+
+        return Math.floor(timestamp / 60000);
+      };
+
+      const normalizeId = (value) =>
+        value?._id?.toString() || value?.toString() || "";
+
+      const normalizePieces = (pieces = []) =>
+        pieces.map((piece) => ({
+          pieceSizeId: normalizeId(piece.pieceSizeId),
+          width: Number(piece.width || 0),
+          inch: Number(piece.inch || 0),
+          height: Number(piece.height || 0),
+          count: Number(piece.count || 0),
+        }));
+
+      // =========================
+      // 3. Store Old Purchase Data
+      // =========================
+
+      const oldStockItems =
+        Array.isArray(purchase.stockItems) &&
+        purchase.stockItems.length
+          ? purchase.stockItems.map((row) => ({
+              type: row.type,
+              category: row.category,
+              referenceId: row.referenceId,
+              quantity: Number(row.quantity || 0),
+              unit: row.unit || "",
+              cft: Number(row.cft || 0),
+              cubicMeter: Number(row.cubicMeter || 0),
+              pieces: normalizePieces(row.pieces || []),
+              openingStockId: row.openingStockId,
+            }))
+          : [
+              {
+                type: purchase.type,
+                category: purchase.category,
+                referenceId: purchase.referenceId,
+                quantity: Number(purchase.quantity || 0),
+                unit: purchase.unit || "",
+                cft: Number(purchase.cft || 0),
+                cubicMeter: Number(purchase.cubicMeter || 0),
+                pieces: normalizePieces(purchase.pieces || []),
+                openingStockId: purchase.openingStockId,
+              },
+            ];
+
+      const oldPurchaseData = {
+        location: purchase.location,
+        stockItems: oldStockItems,
+      };
+
+      const oldPurchaseSnapshot = {
+        ...oldPurchaseData,
+        purchaseNo: purchase.purchaseNo,
+        purchaseDate: purchase.purchaseDate,
+        supplierName: purchase.supplierName,
+        supplierPhone: purchase.supplierPhone,
+        supplierAddress: purchase.supplierAddress,
+        amount: purchase.amount,
+        taxAmount: purchase.taxAmount,
+        totalAmount: purchase.totalAmount,
+        paidAmount: purchase.paidAmount,
+        pendingAmount: purchase.pendingAmount,
+        paymentStatus: purchase.paymentStatus,
+        remarks: purchase.remarks,
+      };
+
+      // =========================
+      // 4. Prepare New Purchase Data
+      // =========================
+
+      const incomingStockItems = Array.isArray(data.stockItems)
+        ? data.stockItems
+        : null;
+
+      const firstIncomingRow = incomingStockItems?.[0];
+
+      const newStockItems = (
+        incomingStockItems || [
+          {
+            type: data.type ?? purchase.type,
+            category: data.category ?? purchase.category,
+            referenceId: data.referenceId ?? purchase.referenceId,
+            quantity: data.quantity ?? purchase.quantity,
+            unit: data.unit ?? purchase.unit,
+            cft: data.cft ?? purchase.cft,
+            cubicMeter: data.cubicMeter ?? purchase.cubicMeter,
+            pieces: data.pieces ?? purchase.pieces,
+            rate:
+              data.rate ??
+              purchase.stockItems?.[0]?.rate ??
+              0,
+            amount:
+              data.stockAmount ??
+              purchase.stockItems?.[0]?.amount ??
+              0,
+          },
+        ]
+      ).map((row) => ({
+        type: row.type,
+        ...(row.type === "item" && {
+          category: row.category,
+        }),
+        referenceId: row.referenceId,
+        quantity: Number(row.quantity || 0),
+        unit: row.unit || "",
+        cft: Number(row.cft || 0),
+        cubicMeter: Number(row.cubicMeter || 0),
+        pieces: normalizePieces(row.pieces || []),
+        rate: Number(row.rate || 0),
+        amount: Number(row.amount || 0),
+      }));
+
+      const newPurchaseData = {
+        location: data.location ?? purchase.location,
+
+        // Legacy root fields
+        type:
+          firstIncomingRow?.type ??
+          data.type ??
+          purchase.type,
+
+        category:
+          firstIncomingRow?.category ??
+          data.category ??
+          purchase.category,
+
+        referenceId:
+          firstIncomingRow?.referenceId ??
+          data.referenceId ??
+          purchase.referenceId,
+
+        quantity:
+          firstIncomingRow?.quantity ??
+          data.quantity ??
+          purchase.quantity,
+
+        unit:
+          firstIncomingRow?.unit ??
+          data.unit ??
+          purchase.unit,
+
+        cft:
+          firstIncomingRow?.cft ??
+          data.cft ??
+          purchase.cft,
+
+        cubicMeter:
+          firstIncomingRow?.cubicMeter ??
+          data.cubicMeter ??
+          purchase.cubicMeter,
+
+        pieces:
+          firstIncomingRow?.pieces ??
+          data.pieces ??
+          purchase.pieces,
+
+        stockItems: newStockItems,
+      };
+
+      // =========================
+      // 5. Validate New Stock Rows
+      // =========================
+
+      await validateLocation(newPurchaseData.location, session);
+
+      if (!newStockItems.length) {
+        throw new Error("At least one stock item is required");
+      }
+
+      for (const row of newStockItems) {
+        await validateReference({
+          type: row.type,
+          category: row.category,
+          referenceId: row.referenceId,
+          session,
+        });
+
+        const hasQuantity = Number(row.quantity || 0) > 0;
+
+        const hasPieces =
+          Array.isArray(row.pieces) &&
+          row.pieces.some(
+            (piece) => Number(piece.count) > 0
+          );
+
+        const hasCft = Number(row.cft || 0) > 0;
+
+        const hasCubicMeter =
+          Number(row.cubicMeter || 0) > 0;
+
+        if (
+          !hasQuantity &&
+          !hasPieces &&
+          !hasCft &&
+          !hasCubicMeter
+        ) {
+          throw new Error(
+            "Stock row must contain quantity, pieces, CFT or cubic meter"
+          );
+        }
+
+        if (Array.isArray(row.pieces)) {
+          for (const piece of row.pieces) {
+            if (
+              !piece.pieceSizeId ||
+              !Number.isFinite(Number(piece.count)) ||
+              Number(piece.count) <= 0
+            ) {
+              throw new Error("Invalid piece details");
+            }
+          }
+        }
+      }
+
+      // =========================
+      // 6. Resolve OpeningStock
+      // Shared Cache
+      // =========================
+
+      const openingStockCache = new Map();
+
+      const cacheOpeningStock = (openingStock) => {
+        if (!openingStock) return null;
+
+        const key = normalizeId(openingStock._id);
+
+        if (!key) return openingStock;
+
+        if (!openingStockCache.has(key)) {
+          openingStockCache.set(key, openingStock);
+        }
+
+        return openingStockCache.get(key);
+      };
+
+      const oldStockEntries = [];
+
+      for (const row of oldStockItems) {
+        let openingStock = row.openingStockId
+          ? await OpeningStock.findById(
+              normalizeId(row.openingStockId)
+            ).session(session)
+          : null;
+
+        if (!openingStock) {
+          openingStock = await findOpeningStock({
+            location: purchase.location,
+            type: row.type,
+            category: row.category,
+            referenceId: row.referenceId,
+            session,
+          });
+        }
+
+        if (!openingStock) {
+          throw new Error("Old opening stock not found");
+        }
+
+        openingStock = cacheOpeningStock(openingStock);
+
+        oldStockEntries.push({
+          row,
+          openingStock,
+        });
+      }
+
+      const newStockEntries = [];
+
+      for (const row of newStockItems) {
+        let openingStock = await findOpeningStock({
+          location: newPurchaseData.location,
+          type: row.type,
+          category: row.category,
+          referenceId: row.referenceId,
+          session,
+        });
+
+        if (!openingStock) {
+          throw new Error("Matching opening stock not found");
+        }
+
+        openingStock = cacheOpeningStock(openingStock);
+
+        newStockEntries.push({
+          row,
+          openingStock,
+        });
+      }
+
+      // =========================
+      // 7. Calculate Amount Details
+      // =========================
+
+      const newAmount =
+        data.amount !== undefined
+          ? Number(data.amount)
+          : Number(purchase.amount || 0);
+
+      const newTaxAmount =
+        data.taxAmount !== undefined
+          ? Number(data.taxAmount)
+          : Number(purchase.taxAmount || 0);
+
+      const newTotalAmount =
+        data.totalAmount !== undefined
+          ? Number(data.totalAmount)
+          : newAmount + newTaxAmount;
+
+      if (
+        !Number.isFinite(newAmount) ||
+        !Number.isFinite(newTaxAmount) ||
+        !Number.isFinite(newTotalAmount) ||
+        newAmount < 0 ||
+        newTaxAmount < 0 ||
+        newTotalAmount < 0
+      ) {
+        throw new Error("Invalid purchase amount details");
+      }
+
+      // =========================
+      // 8. Section-wise Change Detection
+      // =========================
+
+      const oldPurchaseDate = new Date(purchase.purchaseDate);
+
+      const updatedPurchaseDate = new Date(
+        data.purchaseDate ?? purchase.purchaseDate
       );
 
-      if (!existingPayment) {
+      const purchaseDetailsChanged =
+        purchase.purchaseNo !==
+          (data.purchaseNo ?? purchase.purchaseNo) ||
+        normalizeDateToMinute(oldPurchaseDate) !==
+          normalizeDateToMinute(updatedPurchaseDate);
+
+      const purchaseNoChanged =
+        purchase.purchaseNo !==
+        (data.purchaseNo ?? purchase.purchaseNo);
+
+      // Stock Details Comparison
+
+      const stockComparable = (rows) =>
+        rows.map((row) => ({
+          type: row.type,
+          category: normalizeId(row.category),
+          referenceId: normalizeId(row.referenceId),
+          quantity: Number(row.quantity || 0),
+          unit: row.unit || "",
+          cft: Number(row.cft || 0),
+          cubicMeter: Number(row.cubicMeter || 0),
+          pieces: normalizePieces(row.pieces || []),
+        }));
+
+      const stockChanged =
+        normalizeId(purchase.location) !==
+          normalizeId(newPurchaseData.location) ||
+        JSON.stringify(stockComparable(oldStockItems)) !==
+          JSON.stringify(stockComparable(newStockItems));
+
+      // Supplier Details
+
+      const supplierChanged =
+        (purchase.supplierName || "") !==
+          (data.supplierName ?? purchase.supplierName ?? "") ||
+        (purchase.supplierPhone || "") !==
+          (data.supplierPhone ?? purchase.supplierPhone ?? "") ||
+        (purchase.supplierAddress || "") !==
+          (data.supplierAddress ?? purchase.supplierAddress ?? "");
+
+      // Amount Details
+
+      const amountChanged =
+        Number(purchase.amount || 0) !== newAmount ||
+        Number(purchase.taxAmount || 0) !== newTaxAmount ||
+        Number(purchase.totalAmount || 0) !== newTotalAmount;
+
+      // Remarks
+
+      const remarksChanged =
+        (purchase.remarks || "") !==
+        (data.remarks ?? purchase.remarks ?? "");
+
+      console.log("PURCHASE HISTORY DEBUG", {
+        oldPurchaseNo: purchase.purchaseNo,
+        incomingPurchaseNo: data.purchaseNo,
+        oldPurchaseDate: purchase.purchaseDate,
+        incomingPurchaseDate: data.purchaseDate,
+        purchaseDetailsChanged,
+        supplierChanged,
+        amountChanged,
+        stockChanged,
+      });
+
+      // =========================
+      // 9. Payment Mode Mapping
+      // =========================
+
+      const paymentModeMap = {
+        Cash: "cash",
+        UPI: "upi",
+        "Bank Transfer": "bank_transfer",
+        Cheque: "cheque",
+      };
+
+      // =========================
+      // 10. Process Payment History
+      // =========================
+
+      const incomingPayments = Array.isArray(data.paymentHistory)
+        ? data.paymentHistory
+        : [];
+
+      const newPayments = [];
+
+      for (const incomingPayment of incomingPayments) {
+
+        // -------------------------
+        // Existing Payment
+        // -------------------------
+
+        if (incomingPayment._id) {
+          const existingPayment = purchase.paymentHistory.id(
+            incomingPayment._id
+          );
+
+          if (!existingPayment) {
+            throw new Error(
+              `Payment not found: ${incomingPayment._id}`
+            );
+          }
+
+          const oldAmount = Number(existingPayment.amount);
+          const oldPaymentDate = existingPayment.paymentDate;
+          const oldPaymentMode = existingPayment.paymentMode;
+          const oldRemarks = existingPayment.remarks || "";
+
+          const updatedAmount =
+            incomingPayment.amount !== undefined
+              ? Number(incomingPayment.amount)
+              : oldAmount;
+
+          const updatedPaymentDate =
+            incomingPayment.paymentDate ?? oldPaymentDate;
+
+          const updatedPaymentMode =
+            incomingPayment.paymentMode ?? oldPaymentMode;
+
+          const updatedRemarks =
+            incomingPayment.remarks ?? oldRemarks;
+
+          if (
+            !Number.isFinite(updatedAmount) ||
+            updatedAmount <= 0
+          ) {
+            throw new Error("Invalid payment amount");
+          }
+
+          if (!paymentModeMap[updatedPaymentMode]) {
+            throw new Error("Invalid payment mode");
+          }
+
+          const paymentChanged =
+            oldAmount !== updatedAmount ||
+            normalizeDateToMinute(oldPaymentDate) !==
+              normalizeDateToMinute(updatedPaymentDate) ||
+            oldPaymentMode !== updatedPaymentMode ||
+            oldRemarks !== updatedRemarks;
+
+          if (paymentChanged) {
+
+            // Payment Edit History
+
+            existingPayment.editHistory.push({
+              oldAmount,
+              newAmount: updatedAmount,
+
+              oldPaymentDate,
+              newPaymentDate: updatedPaymentDate,
+
+              oldPaymentMode,
+              newPaymentMode: updatedPaymentMode,
+
+              oldRemarks,
+              newRemarks: updatedRemarks,
+
+              changedBy: userId,
+              changedAt: new Date(),
+            });
+
+            // Update Existing Payment
+
+            existingPayment.amount = updatedAmount;
+            existingPayment.paymentDate = updatedPaymentDate;
+            existingPayment.paymentMode = updatedPaymentMode;
+            existingPayment.remarks = updatedRemarks;
+
+            // Update Existing Finance Transaction
+
+            await updateTransaction(
+              {
+                sourceModule: "purchase",
+                sourceId: purchase._id,
+                sourcePaymentId: existingPayment._id,
+                sourceType: "purchase",
+              },
+              {
+                amount: updatedAmount,
+                transactionDate: updatedPaymentDate,
+                paymentMethod: paymentModeMap[updatedPaymentMode],
+                description: `Purchase ${purchase.purchaseNo}`,
+              },
+              userId,
+              {
+                sourceModule: "purchase",
+                session,
+              }
+            );
+          }
+        } else {
+
+          // -------------------------
+          // New Payment
+          // -------------------------
+
+          const newPaymentAmount = Number(incomingPayment.amount);
+
+          if (
+            !Number.isFinite(newPaymentAmount) ||
+            newPaymentAmount <= 0
+          ) {
+            throw new Error("Invalid new payment amount");
+          }
+
+          if (!paymentModeMap[incomingPayment.paymentMode]) {
+            throw new Error("Invalid payment mode");
+          }
+
+          purchase.paymentHistory.push({
+            paymentDate: incomingPayment.paymentDate,
+            amount: newPaymentAmount,
+            paymentMode: incomingPayment.paymentMode,
+            remarks: incomingPayment.remarks || "",
+          });
+
+          newPayments.push(
+            purchase.paymentHistory[
+              purchase.paymentHistory.length - 1
+            ]
+          );
+        }
+      }
+
+      // =========================
+      // 11. Calculate Payment Summary
+      // =========================
+
+      const paidAmount = purchase.paymentHistory.reduce(
+        (total, payment) =>
+          total + Number(payment.amount || 0),
+        0
+      );
+
+      if (paidAmount > newTotalAmount) {
         throw new Error(
-          `Payment not found: ${incomingPayment._id}`
+          "Paid amount cannot exceed total purchase amount"
         );
       }
 
-      const oldAmount = Number(existingPayment.amount);
-      const oldPaymentDate = existingPayment.paymentDate;
-      const oldPaymentMode = existingPayment.paymentMode;
-      const oldRemarks = existingPayment.remarks || "";
+      const pendingAmount = newTotalAmount - paidAmount;
 
-      const updatedAmount =
-        incomingPayment.amount !== undefined
-          ? Number(incomingPayment.amount)
-          : oldAmount;
+      const paymentStatus =
+        paidAmount === 0
+          ? "Unpaid"
+          : paidAmount === newTotalAmount
+          ? "Paid"
+          : "Partially Paid";
 
-      const updatedPaymentDate =
-        incomingPayment.paymentDate ?? oldPaymentDate;
+      // =========================
+      // 12. Finance Category
+      // =========================
 
-      const updatedPaymentMode =
-        incomingPayment.paymentMode ?? oldPaymentMode;
+      let purchaseCategory = null;
 
-      const updatedRemarks =
-        incomingPayment.remarks ?? oldRemarks;
+      if (newPayments.length > 0) {
+        purchaseCategory = await FinanceCategory.findOne({
+          name: "purchase",
+          type: "expense",
+        }).session(session);
 
-      if (
-        !Number.isFinite(updatedAmount) ||
-        updatedAmount <= 0
-      ) {
-        throw new Error("Invalid payment amount");
+        if (!purchaseCategory) {
+          throw new Error("Purchase finance category not found");
+        }
       }
 
-      if (!paymentModeMap[updatedPaymentMode]) {
-        throw new Error("Invalid payment mode");
+
+      // =========================
+      // 13. Multi-stock Update
+      // =========================
+
+      if (stockChanged) {
+
+        // -------------------------
+        // Reverse Old Purchase Stock
+        // -------------------------
+
+        for (const { row, openingStock } of oldStockEntries) {
+          const oldStock = getOpeningStockSnapshot(openingStock);
+
+          await updateOpeningStock(
+            openingStock,
+            row,
+            "subtract",
+            session,
+            false
+          );
+
+          const newStock = getOpeningStockSnapshot(openingStock);
+
+          openingStock.stockHistory.push({
+            oldStock,
+            newStock,
+            changedQuantity: Number(row.quantity || row.cft || 0),
+            operation: "PURCHASE_UPDATE",
+            referenceId: purchase._id,
+            changedBy: userId,
+            changedAt: new Date(),
+          });
+        }
+
+        // -------------------------
+        // Add New Purchase Stock
+        // -------------------------
+
+        for (const { row, openingStock } of newStockEntries) {
+          const oldStock = getOpeningStockSnapshot(openingStock);
+
+          await updateOpeningStock(
+            openingStock,
+            row,
+            "add",
+            session,
+            false
+          );
+
+          const newStock = getOpeningStockSnapshot(openingStock);
+
+          openingStock.stockHistory.push({
+            oldStock,
+            newStock,
+            changedQuantity: Number(row.quantity || row.cft || 0),
+            operation: "PURCHASE_UPDATE",
+            referenceId: purchase._id,
+            changedBy: userId,
+            changedAt: new Date(),
+          });
+        }
+
+        // -------------------------
+        // Save Unique OpeningStock
+        // Documents Only Once
+        // -------------------------
+
+        for (const openingStock of openingStockCache.values()) {
+          await openingStock.save({ session });
+        }
       }
 
-      // Actual Payment Change Detection
+      // =========================
+      // 14. Assign OpeningStock IDs
+      // =========================
 
-      const paymentChanged =
-        oldAmount !== updatedAmount ||
+      const openingStockIds = [];
 
-        normalizeDateToMinute(oldPaymentDate) !==
-          normalizeDateToMinute(updatedPaymentDate) ||
+      for (const { row, openingStock } of newStockEntries) {
+        row.openingStockId = openingStock._id;
+        openingStockIds.push(openingStock._id);
+      }
 
-        oldPaymentMode !== updatedPaymentMode ||
+      // =========================
+      // 15. Update Existing Purchase
+      // =========================
 
-        oldRemarks !== updatedRemarks;
+      Object.assign(purchase, {
+        ...newPurchaseData,
 
-      if (paymentChanged) {
-        // Payment Edit History
+        stockItems: newStockItems,
 
-        existingPayment.editHistory.push({
-          oldAmount,
-          newAmount: updatedAmount,
+        openingStockIds: [
+          ...new Set(openingStockIds.map(String)),
+        ],
 
-          oldPaymentDate,
-          newPaymentDate: updatedPaymentDate,
+        openingStockId:
+          newStockEntries[0]?.openingStock?._id ||
+          purchase.openingStockId,
 
-          oldPaymentMode,
-          newPaymentMode: updatedPaymentMode,
+        purchaseNo: data.purchaseNo ?? purchase.purchaseNo,
+        purchaseDate: data.purchaseDate ?? purchase.purchaseDate,
 
-          oldRemarks,
-          newRemarks: updatedRemarks,
+        supplierName: data.supplierName ?? purchase.supplierName,
+        supplierPhone: data.supplierPhone ?? purchase.supplierPhone,
+        supplierAddress: data.supplierAddress ?? purchase.supplierAddress,
+
+        remarks: data.remarks ?? purchase.remarks,
+
+        amount: newAmount,
+        taxAmount: newTaxAmount,
+        totalAmount: newTotalAmount,
+
+        paidAmount,
+        pendingAmount,
+        paymentStatus,
+      });
+
+      // =========================
+      // 16. Section-wise Purchase History
+      // =========================
+
+      // Purchase Details History
+
+      if (purchaseDetailsChanged) {
+        purchase.history.push({
+          section: "purchase",
+
+          oldData: {
+            purchaseNo: oldPurchaseSnapshot.purchaseNo,
+            purchaseDate: oldPurchaseSnapshot.purchaseDate,
+          },
+
+          newData: {
+            purchaseNo: purchase.purchaseNo,
+            purchaseDate: purchase.purchaseDate,
+          },
 
           changedBy: userId,
           changedAt: new Date(),
         });
+      }
 
-        // Update Existing Payment
+      // Supplier History
 
-        existingPayment.amount = updatedAmount;
-        existingPayment.paymentDate = updatedPaymentDate;
-        existingPayment.paymentMode = updatedPaymentMode;
-        existingPayment.remarks = updatedRemarks;
+      if (supplierChanged) {
+        purchase.history.push({
+          section: "supplier",
 
-        // Update Existing Finance Transaction
+          oldData: {
+            supplierName: oldPurchaseSnapshot.supplierName,
+            supplierPhone: oldPurchaseSnapshot.supplierPhone,
+            supplierAddress: oldPurchaseSnapshot.supplierAddress,
+          },
 
-        await updateTransaction(
+          newData: {
+            supplierName: purchase.supplierName,
+            supplierPhone: purchase.supplierPhone,
+            supplierAddress: purchase.supplierAddress,
+          },
+
+          changedBy: userId,
+          changedAt: new Date(),
+        });
+      }
+
+      // Amount History
+
+      if (amountChanged) {
+        purchase.history.push({
+          section: "amount",
+
+          oldData: {
+            amount: oldPurchaseSnapshot.amount,
+            taxAmount: oldPurchaseSnapshot.taxAmount,
+            totalAmount: oldPurchaseSnapshot.totalAmount,
+          },
+
+          newData: {
+            amount: newAmount,
+            taxAmount: newTaxAmount,
+            totalAmount: newTotalAmount,
+          },
+
+          changedBy: userId,
+          changedAt: new Date(),
+        });
+      }
+
+      // Remarks History
+
+      if (remarksChanged) {
+        purchase.history.push({
+          section: "remarks",
+
+          oldData: {
+            remarks: oldPurchaseSnapshot.remarks || "",
+          },
+
+          newData: {
+            remarks: purchase.remarks || "",
+          },
+
+          changedBy: userId,
+          changedAt: new Date(),
+        });
+      }
+
+
+      // =========================
+      // 17. Update Finance Transaction Descriptions
+      // When Purchase No Changes
+      // =========================
+
+      if (purchaseNoChanged) {
+        for (const payment of purchase.paymentHistory) {
+          await updateTransaction(
+            {
+              sourceModule: "purchase",
+              sourceId: purchase._id,
+              sourcePaymentId: payment._id,
+              sourceType: "purchase",
+            },
+            {
+              description: `Purchase ${purchase.purchaseNo}`,
+            },
+            userId,
+            {
+              sourceModule: "purchase",
+              session,
+            }
+          );
+        }
+      }
+
+      // =========================
+      // 18. Save Purchase
+      // =========================
+
+      await purchase.save({ session });
+
+      // =========================
+      // 19. Update Existing Purchase Tax
+      // =========================
+
+      const purchaseTax = await Tax.findOne({
+        sourceType: "Purchase",
+        sourceId: purchase._id,
+        transactionType: "CREDIT",
+      }).session(session);
+
+      if (purchaseTax) {
+        if (newTaxAmount > 0) {
+          purchaseTax.taxAmount = newTaxAmount;
+          await purchaseTax.save({ session });
+        } else {
+          await purchaseTax.deleteOne({ session });
+        }
+      } else if (newTaxAmount > 0) {
+        await createPurchaseTax(purchase, session);
+      }
+
+      // =========================
+      // 20. Create Finance Transactions
+      // Only New Payments
+      // =========================
+
+      for (const payment of newPayments) {
+        await createTransaction(
           {
+            entryMode: "automatic",
+            type: "expense",
+            categoryId: purchaseCategory._id,
+            locationId: purchase.location,
+            amount: payment.amount,
+            transactionDate: payment.paymentDate,
+            paymentMethod: paymentModeMap[payment.paymentMode],
+            description: `Purchase ${purchase.purchaseNo}`,
+
             sourceModule: "purchase",
             sourceId: purchase._id,
-            sourcePaymentId: existingPayment._id,
+            sourcePaymentId: payment._id,
             sourceType: "purchase",
-          },
-          {
-            amount: updatedAmount,
-            transactionDate: updatedPaymentDate,
-            paymentMethod: paymentModeMap[updatedPaymentMode],
-            description: `Purchase ${purchase.purchaseNo}`,
           },
           userId,
           {
@@ -1237,399 +1757,20 @@ console.log("PURCHASE HISTORY DEBUG", {
           }
         );
       }
-    } else {
-      // -------------------------
-      // New Payment
-      // -------------------------
-
-      const newPaymentAmount = Number(incomingPayment.amount);
-
-      if (
-        !Number.isFinite(newPaymentAmount) ||
-        newPaymentAmount <= 0
-      ) {
-        throw new Error("Invalid new payment amount");
-      }
-
-      if (!paymentModeMap[incomingPayment.paymentMode]) {
-        throw new Error("Invalid payment mode");
-      }
-
-      purchase.paymentHistory.push({
-        paymentDate: incomingPayment.paymentDate,
-        amount: newPaymentAmount,
-        paymentMode: incomingPayment.paymentMode,
-        remarks: incomingPayment.remarks || "",
-      });
-
-      newPayments.push(
-        purchase.paymentHistory[
-          purchase.paymentHistory.length - 1
-        ]
-      );
-    }
-  }
-
-  // =========================
-  // 11. Calculate Payment Summary
-  // =========================
-
-  const paidAmount = purchase.paymentHistory.reduce(
-    (total, payment) => total + Number(payment.amount || 0),
-    0
-  );
-
-  if (paidAmount > newTotalAmount) {
-    throw new Error(
-      "Paid amount cannot exceed total purchase amount"
-    );
-  }
-
-  const pendingAmount = newTotalAmount - paidAmount;
-
-  const paymentStatus =
-    paidAmount === 0
-      ? "Unpaid"
-      : paidAmount === newTotalAmount
-      ? "Paid"
-      : "Partially Paid";
-
-  // =========================
-  // 12. Finance Category
-  // =========================
-
-  let purchaseCategory = null;
-
-  if (newPayments.length > 0) {
-    purchaseCategory = await FinanceCategory.findOne({
-      name: "purchase",
-      type: "expense",
-    }).session(session);
-
-    if (!purchaseCategory) {
-      throw new Error("Purchase finance category not found");
-    }
-  }
-
-  // =========================
-  // 13-17. Stock Update
-  // Only If Stock Changed
-  // =========================
-
-  if (stockChanged) {
-    const oldStock = getOpeningStockSnapshot(oldOpeningStock);
-
-    // Reverse Old Purchase Stock
-
-    await updateOpeningStock(
-      oldOpeningStock,
-      oldPurchaseData,
-      "remove",
-      session
-    );
-
-    const oldStockAfterReverse =
-      getOpeningStockSnapshot(oldOpeningStock);
-
-    // Capture New Stock Before Apply
-
-    const newStockBeforeApply = sameOpeningStock
-      ? oldStockAfterReverse
-      : getOpeningStockSnapshot(newOpeningStock);
-
-    // Apply Updated Purchase Stock
-
-    await updateOpeningStock(
-      newOpeningStock,
-      newPurchaseData,
-      "add",
-      session
-    );
-
-    const newStockAfterApply =
-      getOpeningStockSnapshot(newOpeningStock);
-
-    // Save Stock History
-
-    if (sameOpeningStock) {
-      newOpeningStock.stockHistory.push({
-        oldStock,
-        newStock: newStockAfterApply,
-
-        changedQuantity: Number(
-          newPurchaseData.quantity ||
-          newPurchaseData.cft ||
-          0
-        ),
-
-        operation: "PURCHASE_UPDATE",
-        referenceId: purchase._id,
-        changedBy: userId,
-        changedAt: new Date(),
-      });
-
-      await newOpeningStock.save({ session });
-    } else {
-      oldOpeningStock.stockHistory.push({
-        oldStock,
-        newStock: oldStockAfterReverse,
-
-        changedQuantity: Number(
-          oldPurchaseData.quantity ||
-          oldPurchaseData.cft ||
-          0
-        ),
-
-        operation: "PURCHASE_UPDATE",
-        referenceId: purchase._id,
-        changedBy: userId,
-        changedAt: new Date(),
-      });
-
-      await oldOpeningStock.save({ session });
-
-      newOpeningStock.stockHistory.push({
-        oldStock: newStockBeforeApply,
-        newStock: newStockAfterApply,
-
-        changedQuantity: Number(
-          newPurchaseData.quantity ||
-          newPurchaseData.cft ||
-          0
-        ),
-
-        operation: "PURCHASE_UPDATE",
-        referenceId: purchase._id,
-        changedBy: userId,
-        changedAt: new Date(),
-      });
-
-      await newOpeningStock.save({ session });
-    }
-  }
-
-  // =========================
-  // 18. Update Existing Purchase
-  // =========================
-
-  // Do NOT spread ...data here.
-  // It could overwrite paymentHistory and its editHistory.
-
-  Object.assign(purchase, {
-    ...newPurchaseData,
-
-    purchaseNo: data.purchaseNo ?? purchase.purchaseNo,
-    purchaseDate: data.purchaseDate ?? purchase.purchaseDate,
-
-    supplierName: data.supplierName ?? purchase.supplierName,
-    supplierPhone: data.supplierPhone ?? purchase.supplierPhone,
-    supplierAddress: data.supplierAddress ?? purchase.supplierAddress,
-
-    remarks: data.remarks ?? purchase.remarks,
-
-    amount: newAmount,
-    taxAmount: newTaxAmount,
-    totalAmount: newTotalAmount,
-
-    paidAmount,
-    pendingAmount,
-    paymentStatus,
-
-    ...(stockChanged && {
-      openingStockId: newOpeningStock._id,
-    }),
-  });
-
-  // =========================
-  // 19. Section-wise Purchase History
-  // =========================
-
-  // Purchase Details History
-
-  if (purchaseDetailsChanged) {
-    purchase.history.push({
-      section: "purchase",
-
-      oldData: {
-        purchaseNo: oldPurchaseSnapshot.purchaseNo,
-        purchaseDate: oldPurchaseSnapshot.purchaseDate,
-      },
-
-      newData: {
-        purchaseNo: purchase.purchaseNo,
-        purchaseDate: purchase.purchaseDate,
-      },
-
-      changedBy: userId,
-      changedAt: new Date(),
-    });
-  }
-
-  // Supplier History
-
-  if (supplierChanged) {
-    purchase.history.push({
-      section: "supplier",
-
-      oldData: {
-        supplierName: oldPurchaseSnapshot.supplierName,
-        supplierPhone: oldPurchaseSnapshot.supplierPhone,
-        supplierAddress: oldPurchaseSnapshot.supplierAddress,
-      },
-
-      newData: {
-        supplierName: purchase.supplierName,
-        supplierPhone: purchase.supplierPhone,
-        supplierAddress: purchase.supplierAddress,
-      },
-
-      changedBy: userId,
-      changedAt: new Date(),
-    });
-  }
-
-  // Amount History
-
-  if (amountChanged) {
-    purchase.history.push({
-      section: "amount",
-
-      oldData: {
-        amount: oldPurchaseSnapshot.amount,
-        taxAmount: oldPurchaseSnapshot.taxAmount,
-        totalAmount: oldPurchaseSnapshot.totalAmount,
-      },
-
-      newData: {
-        amount: newAmount,
-        taxAmount: newTaxAmount,
-        totalAmount: newTotalAmount,
-      },
-
-      changedBy: userId,
-      changedAt: new Date(),
-    });
-  }
-
-  // Remarks History
-
-  if (remarksChanged) {
-    purchase.history.push({
-      section: "remarks",
-
-      oldData: {
-        remarks: oldPurchaseSnapshot.remarks || "",
-      },
-
-      newData: {
-        remarks: purchase.remarks || "",
-      },
-
-      changedBy: userId,
-      changedAt: new Date(),
-    });
-  }
-  console.log(
-  "HISTORY BEFORE SAVE",
-  purchase.history.map((item) => ({
-    section: item.section,
-    oldData: item.oldData,
-    newData: item.newData,
-  }))
-);
-// =========================
-// Update Finance Transaction Descriptions
-// When Purchase No Changes
-// =========================
-
-if (purchaseNoChanged) {
-  for (const payment of purchase.paymentHistory) {
-    await updateTransaction(
-      {
-        sourceModule: "purchase",
-        sourceId: purchase._id,
-        sourcePaymentId: payment._id,
-        sourceType: "purchase",
-      },
-      {
-        description: `Purchase ${purchase.purchaseNo}`,
-      },
-      userId,
-      {
-        sourceModule: "purchase",
-        session,
-      }
-    );
-  }
-}
-  await purchase.save({ session });
-
-  // =========================
-  // 20. Update Existing Purchase Tax
-  // =========================
-
-  const purchaseTax = await Tax.findOne({
-    sourceType: "Purchase",
-    sourceId: purchase._id,
-    transactionType: "CREDIT",
-  }).session(session);
-
-  if (purchaseTax) {
-    if (newTaxAmount > 0) {
-      purchaseTax.taxAmount = newTaxAmount;
-      await purchaseTax.save({ session });
-    } else {
-      await purchaseTax.deleteOne({ session });
-    }
-  } else if (newTaxAmount > 0) {
-    await createPurchaseTax(purchase, session);
-  }
-
-  // =========================
-  // 21. Create Finance Transactions
-  // Only New Payments
-  // =========================
-
-  for (const payment of newPayments) {
-    await createTransaction(
-      {
-        entryMode: "automatic",
-        type: "expense",
-        categoryId: purchaseCategory._id,
-        locationId: purchase.location,
-        amount: payment.amount,
-        transactionDate: payment.paymentDate,
-        paymentMethod: paymentModeMap[payment.paymentMode],
-        description: `Purchase ${purchase.purchaseNo}`,
-
-        sourceModule: "purchase",
-        sourceId: purchase._id,
-        sourcePaymentId: payment._id,
-        sourceType: "purchase",
-      },
-      userId,
-      {
-        sourceModule: "purchase",
-        session,
-      }
-    );
-  }
 
       // =========================
-      // 22. Return Updated Purchase
+      // 21. Return Updated Purchase
       // =========================
 
       updatedPurchase = purchase;
     });
 
     return updatedPurchase;
+
   } finally {
     await session.endSession();
   }
 };
-
-
-
 
 
 
