@@ -24,6 +24,7 @@ const checkDuplicate = async (
   const query = {
     categoryId,
     fieldNameId,
+    isActive: true,
   };
 
   if (excludeId) {
@@ -49,7 +50,13 @@ const createAmount = async (data) => {
   validateObjectId(categoryId, "category ID");
   validateObjectId(fieldNameId, "field name ID");
 
-  if (amount === undefined || amount === null || amount < 0) {
+  if (
+    amount === undefined ||
+    amount === null ||
+    typeof amount !== "number" ||
+    !Number.isFinite(amount) ||
+    amount < 0
+  ) {
     throw new Error("Amount must be a valid non-negative number");
   }
 
@@ -71,7 +78,7 @@ const createAmount = async (data) => {
 const getAllAmounts = async () => {
   const amounts = await Amount.find()
     .populate("categoryId", "name")
-    .populate("fieldNameId", "fieldName name")
+    .populate("fieldNameId", "key label")
     .sort({ createdAt: -1 });
 
   return amounts;
@@ -86,7 +93,7 @@ const getAmountById = async (amountId) => {
 
   const amount = await Amount.findById(amountId)
     .populate("categoryId", "name")
-    .populate("fieldNameId", "fieldName name");
+    .populate("fieldNameId", "key label");
 
   if (!amount) {
     throw new Error("Amount not found");
