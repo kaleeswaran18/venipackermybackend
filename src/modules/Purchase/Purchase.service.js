@@ -804,21 +804,30 @@ const getPurchases = async () => {
 // Get Purchase By ID
 // =========================
 
+
 const getPurchaseById = async (id) => {
-  const purchase =
-    await Purchase.findById(id)
-      .populate("location")
-      .populate("category")
-      .populate("openingStockId");
+  const purchase = await Purchase.findById(id)
+    // Purchase Details
+    .populate("location")
+    .populate("category")
+    .populate("openingStockId")
+    .populate("openingStockIds")
+
+    // Multiple Stock Items
+    .populate("stockItems.category")
+    .populate("stockItems.openingStockId")
+
+    // Piece Size Details
+    .populate("stockItems.pieces.pieceSizeId")
+    .populate("pieces.pieceSizeId");
 
   if (!purchase) {
-    throw new Error(
-      "Purchase not found"
-    );
+    throw new Error("Purchase not found");
   }
 
   return purchase;
 };
+
 
 // =========================
 // Update Purchase
