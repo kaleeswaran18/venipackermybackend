@@ -17,16 +17,18 @@ const validateObjectId = (id, fieldName) => {
 // =========================
 
 const validateAmount = (value) => {
+  const amountString = String(value);
+
   if (
-    typeof value !== "string" ||
-    !/^\d+(\.\d+)?$/.test(value) ||
-    !Number.isFinite(Number(value))
+    value === undefined ||
+    value === null ||
+    amountString.trim() === "" ||
+    !/^\d+(\.\d+)?$/.test(amountString)
   ) {
     throw new Error("Amount must be a valid non-negative number");
   }
 
-  // Return the original string without changing its decimal format.
-  return value;
+  return amountString;
 };
 
 // =========================
@@ -67,14 +69,14 @@ const createAmount = async (data) => {
   validateObjectId(categoryId, "category ID");
   validateObjectId(fieldNameId, "field name ID");
 
-  validateAmount(amount);
+  const amountString = validateAmount(amount);
 
   await checkDuplicate(categoryId, fieldNameId);
 
   const newAmount = await Amount.create({
     categoryId,
     fieldNameId,
-    amount, // Original value: "25.20"
+    amount: mongoose.Types.Decimal128.fromString(amountString),
   });
 
   return newAmount;
@@ -85,12 +87,10 @@ const createAmount = async (data) => {
 // =========================
 
 const getAllAmounts = async () => {
-  const amounts = await Amount.find()
+  return await Amount.find()
     .populate("categoryId", "name")
     .populate("fieldNameId", "key label")
     .sort({ createdAt: -1 });
-
-  return amounts;
 };
 
 // =========================
@@ -165,21 +165,22 @@ const updateAmount = async (
     amount.fieldNameId = data.fieldNameId;
   }
 
-  // Amount history ONLY when amount changes
+  // UPDATE AMOUNT + HISTORY
   if (data.amount !== undefined) {
-    validateAmount(data.amount);
+    const amountString = validateAmount(data.amount);
 
     const previousAmount = amount.amount.toString();
 
-    if (data.amount !== previousAmount) {
+    if (amountString !== previousAmount) {
       amount.history.push({
         previousAmount: amount.amount,
-        newAmount: data.amount,
+        newAmount: mongoose.Types.Decimal128.fromString(amountString),
         changedBy,
         changedAt: new Date(),
       });
 
-      amount.amount = data.amount;
+      amount.amount =
+        mongoose.Types.Decimal128.fromString(amountString);
     }
   }
 

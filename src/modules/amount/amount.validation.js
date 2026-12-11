@@ -1,6 +1,16 @@
 
 const Joi = require("joi");
 
+// AMOUNT VALIDATION
+const amountValidation = Joi.string()
+  .pattern(/^\d+(\.\d+)?$/)
+  .required()
+  .messages({
+    "string.empty": "Amount is required",
+    "string.pattern.base": "Amount must be a valid non-negative number",
+    "any.required": "Amount is required",
+  });
+
 // CREATE AMOUNT
 const createAmountSchema = Joi.object({
   categoryId: Joi.string()
@@ -23,9 +33,7 @@ const createAmountSchema = Joi.object({
       "any.required": "Field Name ID is required",
     }),
 
-  amount: Joi.number()
-    .min(0)
-    .required(),
+  amount: amountValidation,
 });
 
 // UPDATE AMOUNT
@@ -40,9 +48,12 @@ const updateAmountSchema = Joi.object({
     .length(24)
     .optional(),
 
-  amount: Joi.number()
-    .min(0)
-    .optional(),
+  amount: Joi.string()
+    .pattern(/^\d+(\.\d+)?$/)
+    .optional()
+    .messages({
+      "string.pattern.base": "Amount must be a valid non-negative number",
+    }),
 
   isActive: Joi.boolean()
     .optional(),
