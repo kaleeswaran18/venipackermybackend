@@ -1,25 +1,36 @@
+
+const mongoose = require("mongoose");
 const Amount = require("./amount.model");
+
+// =========================
+// VALIDATE OBJECT ID
+// =========================
+
+const validateObjectId = (id, fieldName) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new Error(`Invalid ${fieldName}`);
+  }
+};
 
 // =========================
 // CHECK DUPLICATE
 // =========================
 
 const checkDuplicate = async (
-  category,
-  fieldName,
+  categoryId,
+  fieldNameId,
   excludeId = null
 ) => {
   const query = {
-    category: category.trim(),
-    fieldName: fieldName.trim(),
+    categoryId,
+    fieldNameId,
   };
 
   if (excludeId) {
     query._id = { $ne: excludeId };
   }
 
-  const existingAmount = await Amount.findOne(query)
-    .collation({ locale: "en", strength: 2 });
+  const existingAmount = await Amount.findOne(query);
 
   if (existingAmount) {
     throw new Error(
@@ -33,18 +44,24 @@ const checkDuplicate = async (
 // =========================
 
 const createAmount = async (data) => {
-  const category = data.category.trim();
-  const fieldName = data.fieldName.trim();
+  const { categoryId, fieldNameId, amount } = data;
 
-  await checkDuplicate(category, fieldName);
+  validateObjectId(categoryId, "category ID");
+  validateObjectId(fieldNameId, "field name ID");
 
-  const amount = await Amount.create({
-    category,
-    fieldName,
-    amount: data.amount,
+  if (amount === undefined || amount === null || amount < 0) {
+    throw new Error("Amount must be a valid non-negative number");
+  }
+
+  await checkDuplicate(categoryId, fieldNameId);
+
+  const newAmount = await Amount.create({
+    categoryId,
+    fieldNameId,
+    amount,
   });
 
-  return amount;
+  return newAmount;
 };
 
 // =========================
@@ -53,7 +70,9 @@ const createAmount = async (data) => {
 
 const getAllAmounts = async () => {
   const amounts = await Amount.find()
-    .sort({ category: 1, fieldName: 1 });
+    .populate("categoryId", "name")
+    .populate("fieldNameId", "fieldName name")
+    .sort({ createdAt: -1 });
 
   return amounts;
 };
@@ -63,7 +82,11 @@ const getAllAmounts = async () => {
 // =========================
 
 const getAmountById = async (amountId) => {
-  const amount = await Amount.findById(amountId);
+  validateObjectId(amountId, "amount ID");
+
+  const amount = await Amount.findById(amountId)
+    .populate("categoryId", "name")
+    .populate("fieldNameId", "fieldName name");
 
   if (!amount) {
     throw new Error("Amount not found");
@@ -81,57 +104,74 @@ const updateAmount = async (
   data,
   changedBy = null
 ) => {
+  validateObjectId(amountId, "amount ID");
+
   const amount = await Amount.findById(amountId);
 
   if (!amount) {
     throw new Error("Amount not found");
   }
 
-  const newCategory =
-    data.category !== undefined
-      ? data.category.trim()
-      : amount.category;
+  const newCategoryId =
+    data.categoryId !== undefined
+      ? data.categoryId
+      : amount.categoryId;
 
-  const newFieldName =
-    data.fieldName !== undefined
-      ? data.fieldName.trim()
-      : amount.fieldName;
+  const newFieldNameId =
+    data.fieldNameId !== undefined
+      ? data.fieldNameId
+      : amount.fieldNameId;
+
+  if (data.categoryId !== undefined) {
+    validateObjectId(data.categoryId, "category ID");
+  }
+
+  if (data.fieldNameId !== undefined) {
+    validateObjectId(data.fieldNameId, "field name ID");
+  }
 
   // Check duplicate category + field name
   if (
-    newCategory.toLowerCase() !== amount.category.toLowerCase() ||
-    newFieldName.toLowerCase() !== amount.fieldName.toLowerCase()
+    newCategoryId.toString() !== amount.categoryId.toString() ||
+    newFieldNameId.toString() !== amount.fieldNameId.toString()
   ) {
     await checkDuplicate(
-      newCategory,
-      newFieldName,
+      newCategoryId,
+      newFieldNameId,
       amountId
     );
   }
 
-  // Update category
-  if (data.category !== undefined) {
-    amount.category = newCategory;
+  // Update category ID
+  if (data.categoryId !== undefined) {
+    amount.categoryId = data.categoryId;
   }
 
-  // Update field name
-  if (data.fieldName !== undefined) {
-    amount.fieldName = newFieldName;
+  // Update field name ID
+  if (data.fieldNameId !== undefined) {
+    amount.fieldNameId = data.fieldNameId;
   }
 
   // Amount history ONLY when amount changes
-  if (
-    data.amount !== undefined &&
-    data.amount !== amount.amount
-  ) {
-    amount.history.push({
-      previousAmount: amount.amount,
-      newAmount: data.amount,
-      changedBy,
-      changedAt: new Date(),
-    });
+  if (data.amount !== undefined) {
+    if (
+      typeof data.amount !== "number" ||
+      !Number.isFinite(data.amount) ||
+      data.amount < 0
+    ) {
+      throw new Error("Amount must be a valid non-negative number");
+    }
 
-    amount.amount = data.amount;
+    if (data.amount !== amount.amount) {
+      amount.history.push({
+        previousAmount: amount.amount,
+        newAmount: data.amount,
+        changedBy,
+        changedAt: new Date(),
+      });
+
+      amount.amount = data.amount;
+    }
   }
 
   // Update active status
@@ -150,6 +190,8 @@ const updateAmount = async (
 // =========================
 
 const deleteAmount = async (amountId) => {
+  validateObjectId(amountId, "amount ID");
+
   const amount = await Amount.findById(amountId);
 
   if (!amount) {

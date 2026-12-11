@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const amountHistorySchema = new mongoose.Schema(
@@ -28,16 +29,16 @@ const amountHistorySchema = new mongoose.Schema(
 
 const amountSchema = new mongoose.Schema(
   {
-    category: {
-      type: String,
+    categoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "FinishedMaterialProduct",
       required: true,
-      trim: true,
     },
 
-    fieldName: {
-      type: String,
+    fieldNameId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CategoryField",
       required: true,
-      trim: true,
     },
 
     amount: {
@@ -64,8 +65,8 @@ const amountSchema = new mongoose.Schema(
 
 // Category + Field Name must be unique
 amountSchema.index(
-  { category: 1, fieldName: 1 },
-  { unique: true, collation: { locale: "en", strength: 2 } }
+  { categoryId: 1, fieldNameId: 1 },
+  { unique: true }
 );
 
 module.exports = mongoose.model("Amount", amountSchema);
