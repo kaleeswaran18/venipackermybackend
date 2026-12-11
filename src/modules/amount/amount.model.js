@@ -63,10 +63,15 @@ const amountSchema = new mongoose.Schema(
   }
 );
 
-// Category + Field Name must be unique
+// Active Category + Field Name must be unique
 amountSchema.index(
   { categoryId: 1, fieldNameId: 1 },
-  { unique: true }
+  {
+    unique: true,
+    partialFilterExpression: {
+      isActive: true,
+    },
+  }
 );
 
 module.exports = mongoose.model("Amount", amountSchema);
