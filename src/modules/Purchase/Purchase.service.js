@@ -198,129 +198,131 @@ const findOpeningStock = async ({
 // Update Opening Stock
 // =========================
 
+
 const updateOpeningStock = async (
   openingStock,
   purchaseData,
   operation,
   session = null
 ) => {
-  const multiplier =
-    operation === "add" ? 1 : -1;
+  if (!["add", "subtract"].includes(operation)) {
+    throw new Error("Invalid stock operation");
+  }
 
-  // =========================
-  // Quantity Based Stock
+  const multiplier = operation === "add" ? 1 : -1;
+
+  // =================================
+  // 1. Quantity Based Stock
   // Used Item / Nail / Consumable
-  // =========================
+  // =================================
 
-  if (
-    purchaseData.quantity !== null &&
-    purchaseData.quantity !== undefined
-  ) {
+  if (purchaseData.quantity != null) {
+    const currentStock = Number(
+      openingStock.currentStock || 0
+    );
+
     const quantityChange =
-      purchaseData.quantity * multiplier;
+      Number(purchaseData.quantity) * multiplier;
 
-    const currentStock =
-      openingStock.currentStock || 0;
-
-    const newStock =
-      currentStock + quantityChange;
+    const newStock = currentStock + quantityChange;
 
     if (newStock < 0) {
-      throw new Error(
-        "Insufficient opening stock"
-      );
+      throw new Error("Insufficient opening stock");
     }
 
     openingStock.currentStock = newStock;
-
-    await openingStock.save(
-      session ? { session } : {}
-    );
-
-    return;
   }
 
-  // =========================
-  // New Item Stock
-  // =========================
+  // =================================
+  // 2. New Item - Pieces
+  // =================================
 
   if (
-    purchaseData.pieces &&
+    Array.isArray(purchaseData.pieces) &&
     purchaseData.pieces.length > 0
   ) {
     for (const purchasePiece of purchaseData.pieces) {
-      const stockPiece =
-        openingStock.pieces.find(
-          (piece) =>
-            piece.pieceSizeId.toString() ===
-            purchasePiece.pieceSizeId.toString()
-        );
+      let stockPiece = openingStock.pieces.find(
+        (piece) =>
+          piece.pieceSizeId.toString() ===
+          purchasePiece.pieceSizeId.toString()
+      );
 
       if (!stockPiece) {
-        throw new Error(
-          "Matching piece size not found in opening stock"
-        );
+        if (operation === "subtract") {
+          throw new Error(
+            "Matching piece size not found in opening stock"
+          );
+        }
+
+        // Add missing piece size
+        openingStock.pieces.push({
+          pieceSizeId: purchasePiece.pieceSizeId,
+          width: purchasePiece.width,
+          height: purchasePiece.height,
+          inch: purchasePiece.inch,
+          count: 0,
+        });
+
+        stockPiece =
+          openingStock.pieces[openingStock.pieces.length - 1];
       }
 
       const newCount =
-        stockPiece.count +
-        purchasePiece.count * multiplier;
+        Number(stockPiece.count || 0) +
+        Number(purchasePiece.count || 0) * multiplier;
 
       if (newCount < 0) {
-        throw new Error(
-          "Insufficient piece stock"
-        );
+        throw new Error("Insufficient piece stock");
       }
 
       stockPiece.count = newCount;
     }
   }
 
-  if (
-    purchaseData.cft !== null &&
-    purchaseData.cft !== undefined
-  ) {
-    const currentCft =
-      openingStock.cft || 0;
+  // =================================
+  // 3. CFT
+  // =================================
 
+  if (purchaseData.cft != null) {
     const newCft =
-      currentCft +
-      purchaseData.cft * multiplier;
+      Number(openingStock.cft || 0) +
+      Number(purchaseData.cft) * multiplier;
 
     if (newCft < 0) {
-      throw new Error(
-        "Insufficient CFT stock"
-      );
+      throw new Error("Insufficient CFT stock");
     }
 
     openingStock.cft = newCft;
   }
 
-  if (
-    purchaseData.cubicMeter !== null &&
-    purchaseData.cubicMeter !== undefined
-  ) {
-    const currentCubicMeter =
-      openingStock.cubicMeter || 0;
+  // =================================
+  // 4. Cubic Meter
+  // =================================
 
+  if (purchaseData.cubicMeter != null) {
     const newCubicMeter =
-      currentCubicMeter +
-      purchaseData.cubicMeter * multiplier;
+      Number(openingStock.cubicMeter || 0) +
+      Number(purchaseData.cubicMeter) * multiplier;
 
     if (newCubicMeter < 0) {
-      throw new Error(
-        "Insufficient cubic meter stock"
-      );
+      throw new Error("Insufficient cubic meter stock");
     }
 
-    openingStock.cubicMeter =
-      newCubicMeter;
+    openingStock.cubicMeter = newCubicMeter;
   }
+
+  // =================================
+  // 5. Save Opening Stock
+  // =================================
 
   await openingStock.save(
     session ? { session } : {}
   );
+
+  return openingStock;
 };
+
 
 // =========================
 // Create Stock Transaction
@@ -421,11 +423,91 @@ const createPurchaseTax = async (purchase, session = null) => {
   return tax;
 };
 
+const findOrCreateOpeningStock = async ({
+  location,
+  type,
+  category,
+  referenceId,
+  purchaseItem,
+  session,
+}) => {
+  // 1. Find existing Opening Stock
+  const query = {
+    location,
+    type,
+    referenceId,
+  };
+
+  if (type === "item") {
+    query.category = category;
+  }
+
+  let openingStock = await OpeningStock.findOne(query).session(
+    session
+  );
+
+  if (openingStock) {
+    return openingStock;
+  }
+
+  // 2. Prepare new Opening Stock
+  const stockData = {
+    location,
+    type,
+    referenceId,
+    ...(type === "item" && { category }),
+  };
+
+  // 3. Initialize quantity-based stock
+  if (purchaseItem.quantity != null) {
+    stockData.quantity = 0;
+    stockData.currentStock = 0;
+    stockData.unit = purchaseItem.unit;
+  }
+
+  // 4. Initialize New Item stock
+  if (
+    Array.isArray(purchaseItem.pieces) &&
+    purchaseItem.pieces.length > 0
+  ) {
+    // Prevent duplicate pieceSizeId
+    const pieceSizeIds = purchaseItem.pieces.map(
+      (piece) => piece.pieceSizeId.toString()
+    );
+
+    if (new Set(pieceSizeIds).size !== pieceSizeIds.length) {
+      throw new Error(
+        "Duplicate piece size found in purchase item"
+      );
+    }
+
+    stockData.cft = 0;
+    stockData.cubicMeter = 0;
+
+    stockData.pieces = purchaseItem.pieces.map((piece) => ({
+      pieceSizeId: piece.pieceSizeId,
+      width: piece.width,
+      height: piece.height,
+      inch: piece.inch,
+      count: 0,
+    }));
+  }
+
+  // 5. Create Opening Stock
+  const [createdStock] = await OpeningStock.create(
+    [stockData],
+    { session }
+  );
+
+  return createdStock;
+};
+
 
 
 // =========================
 // Create Purchase
 // =========================
+
 
 
 
@@ -436,51 +518,55 @@ const createPurchase = async (data, userId) => {
     let createdPurchase;
 
     await session.withTransaction(async () => {
-      // =========================
-      // Validate location
-      // =========================
+
+      // =================================
+      // 1. Validate Location
+      // =================================
 
       await validateLocation(data.location, session);
 
-      // =========================
-      // Validate item / nail / consumable
-      // =========================
+      // =================================
+      // 2. Validate Stock Items
+      // =================================
 
-      await validateReference({
-        type: data.type,
-        category: data.category,
-        referenceId: data.referenceId,
-        session,
-      });
-
-      // =========================
-      // Find Matching Opening Stock
-      // =========================
-
-      const openingStock = await findOpeningStock({
-        location: data.location,
-        type: data.type,
-        category: data.category,
-        referenceId: data.referenceId,
-        session,
-      });
-
-      if (!openingStock) {
-        throw new Error("Opening stock not found");
+      if (
+        !Array.isArray(data.stockItems) ||
+        data.stockItems.length === 0
+      ) {
+        throw new Error("Purchase stock items are required");
       }
 
-      // =========================
-      // Capture Old Stock
-      // =========================
+      const resolvedStocks = [];
 
-      const oldStock = getOpeningStockSnapshot(openingStock);
+      for (const item of data.stockItems) {
 
-      // =========================
-      // Calculate Payment Details
-      // =========================
+        await validateReference({
+          type: item.type,
+          category: item.category,
+          referenceId: item.referenceId,
+          session,
+        });
+
+        const openingStock = await findOrCreateOpeningStock({
+          location: data.location,
+          type: item.type,
+          category: item.category,
+          referenceId: item.referenceId,
+          purchaseItem: item,
+          session,
+        });
+
+        resolvedStocks.push({
+          item,
+          openingStock,
+        });
+      }
+
+      // =================================
+      // 3. Calculate Payment Details
+      // =================================
 
       const paidAmount = Number(data.paidAmount || 0);
-
       const totalAmount = Number(data.totalAmount);
 
       if (!Number.isFinite(totalAmount) || totalAmount < 0) {
@@ -506,9 +592,9 @@ const createPurchase = async (data, userId) => {
           ? "Paid"
           : "Partially Paid";
 
-      // =========================
-      // Create Payment History
-      // =========================
+      // =================================
+      // 4. Payment History
+      // =================================
 
       const paymentHistory =
         paidAmount > 0
@@ -522,139 +608,152 @@ const createPurchase = async (data, userId) => {
             ]
           : [];
 
-      // =========================
-      // Finance Category
-      // =========================
+      // =================================
+      // 5. Finance Category
+      // =================================
 
       let purchaseCategory = null;
 
-      if (paidAmount > 0) {
+      if (paymentHistory.length > 0) {
         purchaseCategory = await FinanceCategory.findOne({
           name: "purchase",
           type: "expense",
         }).session(session);
 
         if (!purchaseCategory) {
-          throw new Error(
-            "Purchase finance category not found"
-          );
+          throw new Error("Purchase finance category not found");
         }
       }
 
-      // =========================
-      // Initial Purchase Snapshot
-      // =========================
+      // =================================
+      // 6. Initial Snapshot
+      // =================================
 
       const initialSnapshot = {
         purchaseNo: data.purchaseNo,
         purchaseDate: data.purchaseDate,
         amount: Number(data.amount || 0),
         taxAmount: Number(data.taxAmount || 0),
-        totalAmount: Number(data.totalAmount || 0),
+        totalAmount,
       };
 
-      // =========================
-      // Create Purchase
-      // =========================
+      // =================================
+      // 7. Prepare Purchase Stock Items
+      // =================================
+
+      const purchaseStockItems = resolvedStocks.map(
+        ({ item, openingStock }) => ({
+          ...item,
+          openingStockId: openingStock._id,
+        })
+      );
+
+      const firstItem = purchaseStockItems[0];
+
+      // =================================
+      // 8. Create Single Purchase
+      // =================================
 
       const [purchase] = await Purchase.create(
         [
           {
             ...data,
 
-            purchaseNo: data.purchaseNo,
+            // Legacy root-level fields
+            type: data.type || firstItem.type,
+            category: data.category || firstItem.category,
+            referenceId:
+              data.referenceId || firstItem.referenceId,
 
-            openingStockId: openingStock._id,
+            // Multiple stock items
+            stockItems: purchaseStockItems,
+
+            // First OpeningStock reference
+            openingStockId: resolvedStocks[0].openingStock._id,
+
+            // All OpeningStock references
+            openingStockIds: resolvedStocks.map(
+              ({ openingStock }) => openingStock._id
+            ),
 
             paymentHistory,
-
             paidAmount,
             pendingAmount,
             paymentStatus,
-
             initialSnapshot,
           },
         ],
         { session }
       );
 
-      // =========================
-      // Update Opening Stock
-      // =========================
+      // =================================
+      // 9. Update Each Opening Stock
+      // =================================
 
-      await updateOpeningStock(
-        openingStock,
-        purchase,
-        "add",
-        session
-      );
+      for (const { item, openingStock } of resolvedStocks) {
 
-      // =========================
-      // Capture New Stock
-      // =========================
+        const oldStock = getOpeningStockSnapshot(openingStock);
 
-      const newStock = getOpeningStockSnapshot(openingStock);
+        await updateOpeningStock(
+          openingStock,
+          item,
+          "add",
+          session
+        );
 
-      // =========================
-      // Save Opening Stock History
-      // =========================
+        const newStock = getOpeningStockSnapshot(openingStock);
 
-      openingStock.stockHistory.push({
-        oldStock,
+        // Primary quantity for history
+        const changedQuantity = Number(
+          item.quantity ??
+          item.cft ??
+          item.pieces?.reduce(
+            (sum, piece) => sum + Number(piece.count || 0),
+            0
+          ) ??
+          0
+        );
 
-        newStock,
+        openingStock.stockHistory.push({
+          oldStock,
+          newStock,
+          changedQuantity,
+          operation: "PURCHASE_IN",
+          referenceId: purchase._id,
+          changedBy: userId,
+          changedAt: new Date(),
+        });
 
-        changedQuantity: Number(
-          purchase.quantity || purchase.cft || 0
-        ),
+        await openingStock.save({ session });
+      }
 
-        operation: "PURCHASE_IN",
-
-        referenceId: purchase._id,
-
-        changedBy: userId,
-
-        changedAt: new Date(),
-      });
-
-      await openingStock.save({ session });
-
-      // =========================
-      // Create Purchase Tax CREDIT
-      // =========================
+      // =================================
+      // 10. Create Purchase Tax
+      // =================================
 
       await createPurchaseTax(purchase, session);
 
-      // =========================
-      // Create Finance Transactions
-      // =========================
+      // =================================
+      // 11. Create Finance Transactions
+      // =================================
 
       if (paymentHistory.length > 0) {
+
         for (const payment of purchase.paymentHistory) {
+
           await createTransaction(
             {
               entryMode: "automatic",
-
               type: "expense",
-
               categoryId: purchaseCategory._id,
-
               locationId: purchase.location,
-
               amount: payment.amount,
-
               transactionDate: payment.paymentDate,
-
               paymentMethod: "cash",
-
               description: `Purchase ${purchase.purchaseNo}`,
-
               sourceModule: "purchase",
-
               sourceId: purchase._id,
-
               sourcePaymentId: payment._id,
-
               sourceType: "purchase",
             },
             userId,
@@ -666,18 +765,20 @@ const createPurchase = async (data, userId) => {
         }
       }
 
-      // =========================
-      // Return Purchase
-      // =========================
+      // =================================
+      // 12. Return Purchase
+      // =================================
 
       createdPurchase = purchase;
     });
 
     return createdPurchase;
+
   } finally {
     await session.endSession();
   }
 };
+
 
 
 

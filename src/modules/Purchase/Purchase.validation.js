@@ -39,7 +39,7 @@ const createPurchaseSchema = Joi.object({
     .allow(null),
 
   unit: Joi.string()
-    .valid("kg", "g", "pcs")
+    .valid("kg", "g", "pcs",'roll','pkt')
     .allow(null),
 
   // =========================
@@ -217,7 +217,7 @@ const updatePurchaseSchema = Joi.object({
     .optional(),
 
   unit: Joi.string()
-    .valid("kg", "g", "pcs")
+    .valid("kg", "g", "pcs",'roll','pkt')
     .allow(null)
     .optional(),
 
