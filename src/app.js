@@ -71,6 +71,7 @@ const contractWorkRoutes = require("./modules/contract-work/contract-work.routes
 const pieceSizeRoutes = require("./modules/piece-size/piece-size.routes");
 const itemCategoryRoutes = require("./modules/item-categories/item-category.routes");
 const propertyRoutes = require("./modules/property/property.routes");
+const supplierRoutes=require("./modules/supplier/supplier.routes")
 const app = express();
 
 
@@ -140,6 +141,7 @@ app.use(
   financeCategoryRoutes
 );
 app.use("/api/contract-work", contractWorkRoutes);
+app.use("/api/suppliers", supplierRoutes);
 app.use(
   "/api/finance-transactions",
   financeTransactionRoutes
