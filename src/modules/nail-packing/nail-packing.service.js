@@ -1,3 +1,4 @@
+
 const NailPacking = require("./nail-packing.model");
 
 const FinishedMaterialProduct = require(
@@ -5,7 +6,7 @@ const FinishedMaterialProduct = require(
 );
 
 // ==========================================
-// GET MAHINDRA CITY PRODUCTS
+// GET M CITY PRODUCTS
 // ==========================================
 
 const getMahindraCityProducts = async () => {
@@ -15,9 +16,14 @@ const getMahindraCityProducts = async () => {
     .populate("categoryId", "name")
     .sort({ name: 1 });
 
+  const normalize = (value) =>
+    String(value || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+
   return products.filter(
     (product) =>
-      product.categoryId?.name?.toLowerCase() === "mahindracity"
+      normalize(product.categoryId?.name) === "mcity"
   );
 };
 
@@ -59,19 +65,18 @@ const syncMonthlyProducts = async (
 
   let hasChanges = false;
 
+  // Add newly created active products
   for (const product of activeProducts) {
     const productId = product._id.toString();
 
     if (!existingProductIds.has(productId)) {
       monthlyRecord.products.push(product._id);
-
       existingProductIds.add(productId);
-
       hasChanges = true;
     }
   }
 
-  // Add new products to every existing date
+  // Add missing products to every daily entry
   for (const dailyEntry of monthlyRecord.dailyEntries) {
     const dailyProductIds = new Set(
       dailyEntry.products.map((item) =>
@@ -175,7 +180,7 @@ const getNailPackingReport = async (month, year) => {
   await monthlyRecord.populate([
     {
       path: "products",
-      select: "name isActive",
+      select: "name isActive categoryId",
     },
     {
       path: "dailyEntries.products.productId",
@@ -207,7 +212,10 @@ const updateNailPackingDaily = async (
     throw error;
   }
 
-  // Validate date format
+  // ========================================
+  // VALIDATE DATE FORMAT
+  // ========================================
+
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     const error = new Error("Invalid date format");
     error.statusCode = 400;
@@ -266,15 +274,13 @@ const updateNailPackingDaily = async (
   // FIND DAILY ENTRY
   // ========================================
 
-  let dailyEntry = monthlyRecord.dailyEntries.find(
+  const dailyEntry = monthlyRecord.dailyEntries.find(
     (entry) =>
       entry.date.getTime() === selectedDate.getTime()
   );
 
   if (!dailyEntry) {
-    const error = new Error(
-      "Daily entry not found"
-    );
+    const error = new Error("Daily entry not found");
     error.statusCode = 404;
     throw error;
   }
@@ -302,7 +308,10 @@ const updateNailPackingDaily = async (
 
   await monthlyRecord.save();
 
-  // Populate latest product names
+  // ========================================
+  // POPULATE LATEST PRODUCT NAMES
+  // ========================================
+
   await monthlyRecord.populate([
     {
       path: "products",
