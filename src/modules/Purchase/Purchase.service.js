@@ -1137,28 +1137,29 @@ const updatePurchase = async (id, data, userId) => {
         });
       }
 
-      const newStockEntries = [];
+      
+const newStockEntries = [];
 
-      for (const row of newStockItems) {
-        let openingStock = await findOpeningStock({
-          location: newPurchaseData.location,
-          type: row.type,
-          category: row.category,
-          referenceId: row.referenceId,
-          session,
-        });
+for (const row of newStockItems) {
+  // Find existing OpeningStock or create new one
+  let openingStock = await findOrCreateOpeningStock({
+    location: newPurchaseData.location,
+    type: row.type,
+    category: row.category,
+    referenceId: row.referenceId,
+    purchaseItem: row,
+    session,
+  });
 
-        if (!openingStock) {
-          throw new Error("Matching opening stock not found");
-        }
+  // Reuse cached OpeningStock document
+  openingStock = cacheOpeningStock(openingStock);
 
-        openingStock = cacheOpeningStock(openingStock);
+  newStockEntries.push({
+    row,
+    openingStock,
+  });
+}
 
-        newStockEntries.push({
-          row,
-          openingStock,
-        });
-      }
 
       // =========================
       // 7. Calculate Amount Details
