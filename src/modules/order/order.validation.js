@@ -181,11 +181,12 @@ const createOrderSchema = Joi.object({
     .max(100)
     .required(),
 
+  // DATES
   startDate: Joi.date()
     .required(),
 
   endDate: Joi.date()
-    .greater(Joi.ref("startDate"))
+    .min(Joi.ref("startDate"))
     .required(),
 
   // =========================
@@ -404,10 +405,12 @@ const updateOrderSchema = Joi.object({
     .max(100)
     .optional(),
 
+  // DATES
   startDate: Joi.date()
     .optional(),
 
   endDate: Joi.date()
+    .min(Joi.ref("startDate"))
     .optional(),
 
   // =========================
