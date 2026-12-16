@@ -52,6 +52,29 @@ const getCustomerDeliveryById = async (id) => {
 // UPDATE
 // =========================
 
+// =========================================
+// COMMON STOCK FIELD MAPPING
+// =========================================
+
+const normalizeStockField = (fieldName) => {
+  const key = String(fieldName || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "");
+
+  const aliases = {
+    reaper: "reaper",
+    otherreaper: "reaper",
+  };
+
+  return aliases[key] || key;
+};
+
+
+// =========================================
+// UPDATE CUSTOMER DELIVERY
+// =========================================
+
 const updateCustomerDelivery = async (id, data) => {
   const session = await mongoose.startSession();
   let updatedDelivery;
@@ -60,342 +83,343 @@ const updateCustomerDelivery = async (id, data) => {
     await session.withTransaction(async () => {
       const delivery = await CustomerDelivery.findById(id).session(session);
 
-  if (!delivery) {
-    throw new Error("Customer delivery not found.");
-  }
-
-  const oldStatus = delivery.deliveryStatus;
-
-  // Get assigned location
-  await delivery.populate({
-    path: "orderId",
-    select: "assignedLocation",
-    options: { session },
-  });
-
-  const locationId =
-    delivery.orderId?.assignedLocation?._id ||
-    delivery.orderId?.assignedLocation;
-
-  if (data.products !== undefined) {
-    if (!locationId) {
-      const error = new Error(
-        "Assigned location not found. Cannot update delivery stock."
-      );
-      error.statusCode = 400;
-      throw error;
-    }
-
-    // =========================================
-    // STEP 1: PREPARE STOCK DIFFERENCES
-    // =========================================
-
-    const stockChanges = new Map();
-    const fieldUpdates = [];
-
-    data.products.forEach((updatedProduct) => {
-      const existingProduct = delivery.products.id(
-        updatedProduct._id
-      );
-
-      if (!existingProduct || updatedProduct.fields === undefined) {
-        return;
+      if (!delivery) {
+        throw new Error("Customer delivery not found.");
       }
 
-      updatedProduct.fields.forEach((updatedField) => {
-        const existingField = existingProduct.fields.find(
-          (field) =>
-            field.fieldId.toString() ===
-            updatedField.fieldId.toString()
-        );
+      const oldStatus = delivery.deliveryStatus;
 
-        if (
-          !existingField ||
-          updatedField.deliveredQuantity === undefined
-        ) {
-          return;
-        }
-
-        const newDeliveredQuantity = Number(
-          updatedField.deliveredQuantity
-        );
-
-        const alreadyDeductedQuantity = Number(
-          existingField.stockDeductedQuantity || 0
-        );
-
-        if (
-          !Number.isFinite(newDeliveredQuantity) ||
-          newDeliveredQuantity < 0
-        ) {
-          const error = new Error(
-            `Invalid delivered quantity for ${existingProduct.productName} - ${existingField.fieldName}.`
-          );
-          error.statusCode = 400;
-          throw error;
-        }
-
-        // Old records have stockDeductedQuantity = 0.
-        // First update deducts the full delivered quantity.
-        const difference =
-          newDeliveredQuantity - alreadyDeductedQuantity;
-
-        const categoryId =
-          existingProduct.finishedMaterialCategoryId.toString();
-
-        const productId =
-          existingProduct.productId.toString();
-
-        const fieldKey = String(
-          existingField.fieldName || ""
-        )
-          .trim()
-          .toLowerCase();
-
-        if (!fieldKey) {
-          const error = new Error(
-            `Stock field name missing for ${existingProduct.productName}.`
-          );
-          error.statusCode = 400;
-          throw error;
-        }
-
-        if (difference !== 0) {
-          const key =
-            `${categoryId}|${productId}|${locationId.toString()}|${fieldKey}`;
-
-          const current = stockChanges.get(key);
-
-          stockChanges.set(key, {
-            categoryId,
-            productId,
-            locationId: locationId.toString(),
-            fieldKey,
-            difference:
-              difference +
-              Number(current?.difference || 0),
-            productName: existingProduct.productName,
-            fieldName: existingField.fieldName,
-          });
-        }
-
-        fieldUpdates.push({
-          existingField,
-          newDeliveredQuantity,
-          pendingQuantity: updatedField.pendingQuantity,
-        });
+      // Get assigned location
+      await delivery.populate({
+        path: "orderId",
+        select: "assignedLocation",
+        options: { session },
       });
-    });
 
-    // =========================================
-    // STEP 2: VALIDATE ALL STOCK
-    // =========================================
+      const locationId =
+        delivery.orderId?.assignedLocation?._id ||
+        delivery.orderId?.assignedLocation;
 
-    const stockRecords = new Map();
+      if (data.products !== undefined) {
+        if (!locationId) {
+          const error = new Error(
+            "Assigned location not found. Cannot update delivery stock."
+          );
+          error.statusCode = 400;
+          throw error;
+        }
 
-    for (const [key, change] of stockChanges.entries()) {
-      const stock = await FinishedMaterialProductStock.findOne({
-        categoryId: change.categoryId,
-        productId: change.productId,
-        locationId: change.locationId,
-      }).session(session);
+        // =========================================
+        // STEP 1: PREPARE STOCK DIFFERENCES
+        // =========================================
 
-      if (!stock) {
-        const error = new Error(
-          `Stock record not found for ${change.productName} - ${change.fieldName}.`
-        );
-        error.statusCode = 400;
-        throw error;
+        const stockChanges = new Map();
+        const fieldUpdates = [];
+
+        data.products.forEach((updatedProduct) => {
+          const existingProduct = delivery.products.id(
+            updatedProduct._id
+          );
+
+          if (!existingProduct || updatedProduct.fields === undefined) {
+            return;
+          }
+
+          updatedProduct.fields.forEach((updatedField) => {
+            const existingField = existingProduct.fields.find(
+              (field) =>
+                field.fieldId.toString() ===
+                updatedField.fieldId.toString()
+            );
+
+            if (
+              !existingField ||
+              updatedField.deliveredQuantity === undefined
+            ) {
+              return;
+            }
+
+            const newDeliveredQuantity = Number(
+              updatedField.deliveredQuantity
+            );
+
+            const alreadyDeductedQuantity = Number(
+              existingField.stockDeductedQuantity || 0
+            );
+
+            if (
+              !Number.isFinite(newDeliveredQuantity) ||
+              newDeliveredQuantity < 0
+            ) {
+              const error = new Error(
+                `Invalid delivered quantity for ${existingProduct.productName} - ${existingField.fieldName}.`
+              );
+              error.statusCode = 400;
+              throw error;
+            }
+
+            // Old records have stockDeductedQuantity = 0.
+            // First update deducts the full delivered quantity.
+
+            const difference =
+              newDeliveredQuantity - alreadyDeductedQuantity;
+
+            const categoryId =
+              existingProduct.finishedMaterialCategoryId.toString();
+
+            const productId =
+              existingProduct.productId.toString();
+
+            // =========================================
+            // REAPER + OTHERREAPER COMMON MAPPING
+            // =========================================
+
+            const fieldKey = normalizeStockField(
+              existingField.fieldName
+            );
+
+            if (!fieldKey) {
+              const error = new Error(
+                `Stock field name missing for ${existingProduct.productName}.`
+              );
+              error.statusCode = 400;
+              throw error;
+            }
+
+            if (difference !== 0) {
+              const key =
+                `${categoryId}|${productId}|${locationId.toString()}|${fieldKey}`;
+
+              const current = stockChanges.get(key);
+
+              stockChanges.set(key, {
+                categoryId,
+                productId,
+                locationId: locationId.toString(),
+                fieldKey,
+
+                difference:
+                  difference +
+                  Number(current?.difference || 0),
+
+                productName: existingProduct.productName,
+                fieldName: existingField.fieldName,
+              });
+            }
+
+            fieldUpdates.push({
+              existingField,
+              newDeliveredQuantity,
+              pendingQuantity: updatedField.pendingQuantity,
+            });
+          });
+        });
+
+        // =========================================
+        // STEP 2: VALIDATE ALL STOCK
+        // =========================================
+
+        const stockRecords = new Map();
+
+        for (const [key, change] of stockChanges.entries()) {
+          const stock = await FinishedMaterialProductStock.findOne({
+            categoryId: change.categoryId,
+            productId: change.productId,
+            locationId: change.locationId,
+          }).session(session);
+
+          if (!stock) {
+            const error = new Error(
+              `Stock record not found for ${change.productName} - ${change.fieldName}.`
+            );
+            error.statusCode = 400;
+            throw error;
+          }
+
+          const available = Number(
+            stock.values?.get(change.fieldKey) || 0
+          );
+
+          if (
+            change.difference > 0 &&
+            available < change.difference
+          ) {
+            const error = new Error(
+              `Stock not available for ${change.productName} - ${change.fieldName}. Required: ${change.difference}, Available: ${available}.`
+            );
+
+            error.statusCode = 400;
+
+            error.details = {
+              productName: change.productName,
+              fieldName: change.fieldName,
+              required: change.difference,
+              available,
+            };
+
+            throw error;
+          }
+
+          stockRecords.set(key, stock);
+        }
+
+        // =========================================
+        // STEP 3: UPDATE STOCK
+        // =========================================
+
+        for (const [key, change] of stockChanges.entries()) {
+          const stock = stockRecords.get(key);
+
+          const currentValue = Number(
+            stock.values?.get(change.fieldKey) || 0
+          );
+
+          const nextValue =
+            currentValue - change.difference;
+
+          // Positive difference = reduce stock
+          // Negative difference = add stock back
+
+          stock.values.set(
+            change.fieldKey,
+            nextValue
+          );
+
+          await stock.save({ session });
+        }
+
+        // =========================================
+        // STEP 4: UPDATE DELIVERY QUANTITIES
+        // =========================================
+
+        fieldUpdates.forEach((update) => {
+          update.existingField.deliveredQuantity =
+            update.newDeliveredQuantity;
+
+          update.existingField.stockDeductedQuantity =
+            update.newDeliveredQuantity;
+
+          if (update.pendingQuantity !== undefined) {
+            update.existingField.pendingQuantity =
+              update.pendingQuantity;
+          }
+        });
       }
 
-      const available = Number(
-        stock.values?.get(change.fieldKey) || 0
-      );
+      // =========================
+      // EXPECTED DELIVERY DATE
+      // =========================
+
+      if (data.expectedDeliveryDate !== undefined) {
+        delivery.expectedDeliveryDate =
+          data.expectedDeliveryDate;
+      }
+
+      // =========================
+      // ACTUAL DELIVERY DATE
+      // =========================
+
+      if (data.actualDeliveryDate !== undefined) {
+        delivery.actualDeliveryDate =
+          data.actualDeliveryDate;
+      }
+
+      // =========================
+      // DELIVERY STATUS
+      // =========================
+
+      if (data.deliveryStatus !== undefined) {
+        delivery.deliveryStatus =
+          data.deliveryStatus;
+      }
+
+      // =========================
+      // TAX AMOUNT
+      // =========================
+
+      if (data.taxAmount !== undefined) {
+        delivery.taxAmount =
+          Number(data.taxAmount) || 0;
+      }
+
+      // =========================
+      // REMARKS
+      // =========================
+
+      if (data.remarks !== undefined) {
+        delivery.remarks = data.remarks;
+      }
+
+      // =========================
+      // SAVE CUSTOMER DELIVERY
+      // =========================
+
+      await delivery.save({ session });
+
+      // ==================================================
+      // TAX LOGIC
+      // ==================================================
+
+      // CASE 1: Any Status → Delivered
 
       if (
-        change.difference > 0 &&
-        available < change.difference
+        oldStatus !== "Delivered" &&
+        delivery.deliveryStatus === "Delivered"
       ) {
-        const error = new Error(
-          `Stock not available for ${change.productName} - ${change.fieldName}. Required: ${change.difference}, Available: ${available}.`
+        await taxService.createTax(
+          {
+            transactionDate: new Date(),
+            transactionType: "DEBIT",
+            taxAmount: delivery.taxAmount || 0,
+            sourceType: "Delivery",
+            sourceId: delivery._id,
+            remarks: `Tax debit for delivery ${delivery.deliveryNo}`,
+          },
+          { session }
         );
-
-        error.statusCode = 400;
-
-        error.details = {
-          productName: change.productName,
-          fieldName: change.fieldName,
-          required: change.difference,
-          available,
-        };
-
-        throw error;
       }
 
-      stockRecords.set(key, stock);
-    }
+      // CASE 2: Delivered → Any Other Status
 
-    // =========================================
-    // STEP 3: UPDATE STOCK
-    // =========================================
+      if (
+        oldStatus === "Delivered" &&
+        delivery.deliveryStatus !== "Delivered"
+      ) {
+        const taxRecord = await Tax.findOne({
+          transactionType: "DEBIT",
+          sourceType: "Delivery",
+          sourceId: delivery._id,
+        }).session(session);
 
-    for (const [key, change] of stockChanges.entries()) {
-      const stock = stockRecords.get(key);
-
-      const currentValue = Number(
-        stock.values?.get(change.fieldKey) || 0
-      );
-
-      const nextValue =
-        currentValue - change.difference;
-
-      // Positive difference = reduce stock
-      // Negative difference = add stock back
-      stock.values.set(
-        change.fieldKey,
-        nextValue
-      );
-
-      await stock.save({ session });
-    }
-
-    // =========================================
-    // STEP 4: UPDATE DELIVERY QUANTITIES
-    // =========================================
-
-    fieldUpdates.forEach((update) => {
-      update.existingField.deliveredQuantity =
-        update.newDeliveredQuantity;
-
-      update.existingField.stockDeductedQuantity =
-        update.newDeliveredQuantity;
-
-      if (update.pendingQuantity !== undefined) {
-        update.existingField.pendingQuantity =
-          update.pendingQuantity;
+        if (taxRecord) {
+          await taxService.deleteTax(taxRecord._id, { session });
+        }
       }
-    });
-  }
 
-  // =========================
-  // EXPECTED DELIVERY DATE
-  // =========================
+      // =========================
+      // POPULATE RESPONSE
+      // =========================
 
-  if (data.expectedDeliveryDate !== undefined) {
-    delivery.expectedDeliveryDate =
-      data.expectedDeliveryDate;
-  }
+      await delivery.populate({
+        path: "orderId",
+        populate: {
+          path: "assignedLocation",
+          select: "name",
+        },
+        options: { session },
+      });
 
-  // =========================
-  // ACTUAL DELIVERY DATE
-  // =========================
-
-  if (data.actualDeliveryDate !== undefined) {
-    delivery.actualDeliveryDate =
-      data.actualDeliveryDate;
-  }
-
-  // =========================
-  // DELIVERY STATUS
-  // =========================
-
-  if (data.deliveryStatus !== undefined) {
-    delivery.deliveryStatus =
-      data.deliveryStatus;
-  }
-
-  // =========================
-  // TAX AMOUNT
-  // =========================
-
-  if (data.taxAmount !== undefined) {
-    delivery.taxAmount =
-      Number(data.taxAmount) || 0;
-  }
-
-  // =========================
-  // REMARKS
-  // =========================
-
-  if (data.remarks !== undefined) {
-    delivery.remarks = data.remarks;
-  }
-
-  // =========================
-  // SAVE CUSTOMER DELIVERY
-  // =========================
-
-  await delivery.save({ session });
-
-  // ==================================================
-  // TAX LOGIC
-  // ==================================================
-
-  // ------------------------------------------
-  // CASE 1:
-  // Any Status → Delivered
-  // Create Tax DEBIT Record
-  // ------------------------------------------
-
-  if (
-    oldStatus !== "Delivered" &&
-    delivery.deliveryStatus === "Delivered"
-  ) {
-    await taxService.createTax({
-      transactionDate: new Date(),
-      transactionType: "DEBIT",
-      taxAmount: delivery.taxAmount || 0,
-      sourceType: "Delivery",
-      sourceId: delivery._id,
-      remarks: `Tax debit for delivery ${delivery.deliveryNo}`,
-    }, { session });
-  }
-
-  // ------------------------------------------
-  // CASE 2:
-  // Delivered → Any Other Status
-  // Delete Existing Tax DEBIT Record
-  // ------------------------------------------
-
-  if (
-    oldStatus === "Delivered" &&
-    delivery.deliveryStatus !== "Delivered"
-  ) {
-    const taxRecord = await Tax.findOne({
-      transactionType: "DEBIT",
-      sourceType: "Delivery",
-      sourceId: delivery._id,
-    }).session(session);
-
-    if (taxRecord) {
-      await taxService.deleteTax(taxRecord._id, { session });
-    }
-  }
-
-  // =========================
-  // POPULATE RESPONSE
-  // =========================
-
-  await delivery.populate({
-    path: "orderId",
-    populate: {
-      path: "assignedLocation",
-      select: "name",
-    },
-    options: { session },
-  });
-
-  await delivery.populate(
-    {
-      path: "companyId",
-      select: "companyName",
-      options: { session },
-    }
-  );
+      await delivery.populate({
+        path: "companyId",
+        select: "companyName",
+        options: { session },
+      });
 
       updatedDelivery = delivery;
     });
+
     return updatedDelivery;
+
   } finally {
     await session.endSession();
   }
