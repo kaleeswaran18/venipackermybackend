@@ -3,8 +3,9 @@ const mongoose = require("mongoose");
 
 const NailPacking = require("./nail-packing.model");
 
-const FinishedMaterialProduct = require(
-  "../finished-material-products/finished-material-product.model"
+// Finished Material Product Stock Model
+const FinishedMaterialProductStock = require(
+  "../finished-material-product-stock/finished-material-product-stock.model"
 );
 
 // ==========================================
@@ -70,6 +71,25 @@ const validateCategoryType = (categoryType) => {
 };
 
 // ==========================================
+// CATEGORY NAME MAPPING
+// ==========================================
+
+const getCategoryName = (categoryType) => {
+  const categoryNameMap = {
+    Mcity: "M CITY",
+    OtherCompany: "OTHERS COMPANY",
+  };
+
+  const categoryName = categoryNameMap[categoryType];
+
+  if (!categoryName) {
+    throw createError("Invalid category type");
+  }
+
+  return categoryName;
+};
+
+// ==========================================
 // VALIDATE PRODUCT VALUES
 // ==========================================
 
@@ -110,21 +130,47 @@ const validateProductValues = (values) => {
 
 // ==========================================
 // GET PRODUCTS BY CATEGORY
+// Using FinishedMaterialProductStock
 // ==========================================
 
 const getProductsByCategory = async (categoryType) => {
-  const products = await FinishedMaterialProduct.find({
-    isActive: true,
+  const expectedCategoryName = getCategoryName(categoryType);
+
+  const stocks = await FinishedMaterialProductStock.find({
+    // No location filter:
+    // Same product can exist in multiple locations.
   })
     .populate("categoryId", "name")
-    .sort({ name: 1 });
+    .populate("productId", "name isActive");
 
-  return products.filter((product) => {
-    return (
-      normalize(product.categoryId?.name) ===
-      normalize(categoryType)
+  const productMap = new Map();
+
+  for (const stock of stocks) {
+    const categoryName = normalize(
+      stock.categoryId?.name
     );
-  });
+
+    if (
+      categoryName !== normalize(expectedCategoryName)
+    ) {
+      continue;
+    }
+
+    const product = stock.productId;
+
+    if (!product || product.isActive === false) {
+      continue;
+    }
+
+    const productId = String(product._id);
+
+    // Avoid duplicate products across locations
+    if (!productMap.has(productId)) {
+      productMap.set(productId, product);
+    }
+  }
+
+  return Array.from(productMap.values());
 };
 
 // ==========================================
@@ -199,7 +245,8 @@ const mergeProducts = (existingProducts, submittedProducts) => {
   for (const submitted of submittedProducts) {
     const existing = existingProducts.find(
       (item) =>
-        String(item.productId) === String(submitted.productId)
+        String(item.productId?._id || item.productId) ===
+        String(submitted.productId)
     );
 
     if (existing) {
@@ -221,6 +268,7 @@ const mergeProducts = (existingProducts, submittedProducts) => {
 
 // ==========================================
 // CREATE NAIL PACKING
+// POST /api/nail-packing
 // ==========================================
 
 const createNailPacking = async (data) => {
@@ -280,6 +328,7 @@ const createNailPacking = async (data) => {
 
 // ==========================================
 // GET ALL NAIL PACKING
+// GET /api/nail-packing
 // ==========================================
 
 const getAllNailPacking = async () => {
@@ -300,6 +349,7 @@ const getAllNailPacking = async () => {
 
 // ==========================================
 // GET NAIL PACKING BY ID
+// GET /api/nail-packing/:id
 // ==========================================
 
 const getNailPackingById = async (id) => {
@@ -325,6 +375,7 @@ const getNailPackingById = async (id) => {
 
 // ==========================================
 // UPDATE NAIL PACKING BY ID
+// PUT /api/nail-packing/:id
 // ==========================================
 
 const updateNailPackingById = async (id, data) => {
@@ -336,19 +387,19 @@ const updateNailPackingById = async (id, data) => {
     throw createError("Nail packing record not found", 404);
   }
 
-  // Update date if provided
+  // Update date
   if (data.date !== undefined) {
     record.date = normalizeDate(data.date);
   }
 
-  // Update category if provided
+  // Update category
   if (data.categoryType !== undefined) {
     record.categoryType = validateCategoryType(
       data.categoryType
     );
   }
 
-  // Update company if provided
+  // Update company
   if (data.companyId !== undefined) {
     validateObjectId(data.companyId, "Company ID");
     record.companyId = data.companyId;
