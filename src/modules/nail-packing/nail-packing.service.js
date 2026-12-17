@@ -58,6 +58,19 @@ const normalizeDate = (date) => {
   return parsedDate;
 };
 
+// Get start and end of selected UTC date
+const getDateRange = (date) => {
+  const startDate = normalizeDate(date);
+
+  const endDate = new Date(startDate);
+  endDate.setUTCDate(endDate.getUTCDate() + 1);
+
+  return {
+    $gte: startDate,
+    $lt: endDate,
+  };
+};
+
 const validateCategoryType = (categoryType) => {
   const allowedCategories = ["Mcity", "OtherCompany"];
 
@@ -136,10 +149,7 @@ const validateProductValues = (values) => {
 const getProductsByCategory = async (categoryType) => {
   const expectedCategoryName = getCategoryName(categoryType);
 
-  const stocks = await FinishedMaterialProductStock.find({
-    // No location filter:
-    // Same product can exist in multiple locations.
-  })
+  const stocks = await FinishedMaterialProductStock.find()
     .populate("categoryId", "name")
     .populate("productId", "name isActive");
 
@@ -164,7 +174,7 @@ const getProductsByCategory = async (categoryType) => {
 
     const productId = String(product._id);
 
-    // Avoid duplicate products across locations
+    // Same product may exist in multiple locations
     if (!productMap.has(productId)) {
       productMap.set(productId, product);
     }
@@ -267,6 +277,57 @@ const mergeProducts = (existingProducts, submittedProducts) => {
 };
 
 // ==========================================
+// CHECK DUPLICATE RECORD
+// Same Date + Same Category + Same Company
+// ==========================================
+
+const findDuplicateNailPacking = async ({
+  date,
+  categoryType,
+  companyId,
+  excludeId = null,
+}) => {
+  const query = {
+    date: getDateRange(date),
+    categoryType,
+    companyId: new mongoose.Types.ObjectId(companyId),
+  };
+
+  if (excludeId) {
+    query._id = {
+      $ne: excludeId,
+    };
+  }
+
+  return NailPacking.findOne(query);
+};
+
+// ==========================================
+// CHECK DUPLICATE INDEX ERROR
+// ==========================================
+
+const isNailPackingDuplicateIndex = (error) => {
+  const keyPattern = error.keyPattern;
+
+  if (!keyPattern) {
+    return false;
+  }
+
+  const keys = Object.keys(keyPattern).sort();
+
+  const expectedKeys = [
+    "categoryType",
+    "companyId",
+    "date",
+  ].sort();
+
+  return (
+    keys.length === expectedKeys.length &&
+    keys.every((key, index) => key === expectedKeys[index])
+  );
+};
+
+// ==========================================
 // CREATE NAIL PACKING
 // POST /api/nail-packing
 // ==========================================
@@ -285,13 +346,14 @@ const createNailPacking = async (data) => {
   validateCategoryType(categoryType);
   validateObjectId(companyId, "Company ID");
 
+  // Validate products
   const validatedProducts = await validateProducts(
     categoryType,
     products
   );
 
-  // Prevent duplicate record for same date/category/company
-  const existingRecord = await NailPacking.findOne({
+  // Check only same date + category + company
+  const existingRecord = await findDuplicateNailPacking({
     date: selectedDate,
     categoryType,
     companyId,
@@ -308,20 +370,25 @@ const createNailPacking = async (data) => {
     const record = await NailPacking.create({
       date: selectedDate,
       categoryType,
-      companyId,
+      companyId: new mongoose.Types.ObjectId(companyId),
       products: validatedProducts,
       remarks: remarks || "",
     });
 
     return await populateNailPacking(record);
   } catch (error) {
-    if (error.code === 11000) {
+    // Only convert the expected composite unique-index error
+    if (
+      error.code === 11000 &&
+      isNailPackingDuplicateIndex(error)
+    ) {
       throw createError(
-        "Nail packing record already exists for this date, category and company",
+        "Nail packing record already exists for this date, category and company.",
         409
       );
     }
 
+    // Other database duplicate errors should remain visible
     throw error;
   }
 };
@@ -387,44 +454,49 @@ const updateNailPackingById = async (id, data) => {
     throw createError("Nail packing record not found", 404);
   }
 
-  // Update date
-  if (data.date !== undefined) {
-    record.date = normalizeDate(data.date);
-  }
+  // Prepare new identifying values
+  const newDate =
+    data.date !== undefined
+      ? normalizeDate(data.date)
+      : record.date;
 
-  // Update category
-  if (data.categoryType !== undefined) {
-    record.categoryType = validateCategoryType(
-      data.categoryType
-    );
-  }
+  const newCategoryType =
+    data.categoryType !== undefined
+      ? validateCategoryType(data.categoryType)
+      : record.categoryType;
 
-  // Update company
-  if (data.companyId !== undefined) {
-    validateObjectId(data.companyId, "Company ID");
-    record.companyId = data.companyId;
-  }
+  const newCompanyId =
+    data.companyId !== undefined
+      ? data.companyId
+      : record.companyId;
 
-  // Check unique combination when identifying fields change
+  validateObjectId(newCompanyId, "Company ID");
+
+  // Check duplicate only when identifying fields change
   if (
     data.date !== undefined ||
     data.categoryType !== undefined ||
     data.companyId !== undefined
   ) {
-    const duplicateRecord = await NailPacking.findOne({
-      _id: { $ne: record._id },
-      date: record.date,
-      categoryType: record.categoryType,
-      companyId: record.companyId,
+    const duplicateRecord = await findDuplicateNailPacking({
+      date: newDate,
+      categoryType: newCategoryType,
+      companyId: newCompanyId,
+      excludeId: record._id,
     });
 
     if (duplicateRecord) {
       throw createError(
-        "Another nail packing record already exists for this date, category and company",
+        "Another nail packing record already exists for this date, category and company.",
         409
       );
     }
   }
+
+  // Apply identifying fields
+  record.date = newDate;
+  record.categoryType = newCategoryType;
+  record.companyId = newCompanyId;
 
   // Update / append products
   if (data.products !== undefined) {
@@ -441,7 +513,21 @@ const updateNailPackingById = async (id, data) => {
     record.remarks = data.remarks;
   }
 
-  await record.save();
+  try {
+    await record.save();
+  } catch (error) {
+    if (
+      error.code === 11000 &&
+      isNailPackingDuplicateIndex(error)
+    ) {
+      throw createError(
+        "Another nail packing record already exists for this date, category and company.",
+        409
+      );
+    }
+
+    throw error;
+  }
 
   return await populateNailPacking(record);
 };
