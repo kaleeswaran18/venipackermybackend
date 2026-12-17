@@ -1,29 +1,21 @@
-const nailPackingService = require(
-  "./nail-packing.service"
-);
+
+const nailPackingService = require("./nail-packing.service");
 
 // ==========================================
-// GET / CREATE MONTHLY REPORT
+// CREATE NAIL PACKING
+// POST /api/nail-packing
 // ==========================================
 
-const getNailPackingReport = async (
-  req,
-  res,
-  next
-) => {
+const createNailPacking = async (req, res, next) => {
   try {
-    const { month, year } = req.query;
+    const result = await nailPackingService.createNailPacking(
+      req.body
+    );
 
-    const report =
-      await nailPackingService.getNailPackingReport(
-        Number(month),
-        Number(year)
-      );
-
-    res.status(200).json({
+    res.status(201).json({
       success: true,
-      message: "Nail packing report fetched successfully",
-      data: report,
+      message: "Nail packing created successfully",
+      data: result,
     });
   } catch (error) {
     next(error);
@@ -31,26 +23,61 @@ const getNailPackingReport = async (
 };
 
 // ==========================================
-// UPDATE DAILY PRODUCTION
+// GET ALL NAIL PACKING
+// GET /api/nail-packing
 // ==========================================
 
-const updateNailPackingDaily = async (
-  req,
-  res,
-  next
-) => {
+const getAllNailPacking = async (req, res, next) => {
   try {
-    const report =
-      await nailPackingService.updateNailPackingDaily(
-        req.params.id,
-        req.params.date,
-        req.body
-      );
+    const result = await nailPackingService.getAllNailPacking();
 
     res.status(200).json({
       success: true,
-      message: "Nail packing daily entry updated successfully",
-      data: report,
+      message: "Nail packing records fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ==========================================
+// GET NAIL PACKING DETAILS BY ID
+// GET /api/nail-packing/:id
+// ==========================================
+
+const getNailPackingById = async (req, res, next) => {
+  try {
+    const result = await nailPackingService.getNailPackingById(
+      req.params.id
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Nail packing details fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ==========================================
+// UPDATE NAIL PACKING BY ID
+// PUT /api/nail-packing/:id
+// ==========================================
+
+const updateNailPackingById = async (req, res, next) => {
+  try {
+    const result = await nailPackingService.updateNailPackingById(
+      req.params.id,
+      req.body
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Nail packing updated successfully",
+      data: result,
     });
   } catch (error) {
     next(error);
@@ -58,6 +85,8 @@ const updateNailPackingDaily = async (
 };
 
 module.exports = {
-  getNailPackingReport,
-  updateNailPackingDaily,
+  createNailPacking,
+  getAllNailPacking,
+  getNailPackingById,
+  updateNailPackingById,
 };

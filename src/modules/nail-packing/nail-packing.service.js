@@ -1,4 +1,6 @@
 
+const mongoose = require("mongoose");
+
 const NailPacking = require("./nail-packing.model");
 
 const FinishedMaterialProduct = require(
@@ -6,327 +8,400 @@ const FinishedMaterialProduct = require(
 );
 
 // ==========================================
-// GET M CITY PRODUCTS
+// COMMON HELPERS
 // ==========================================
 
-const getMahindraCityProducts = async () => {
+const normalize = (value) => {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+};
+
+const createError = (message, statusCode = 400) => {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+};
+
+const validateObjectId = (id, fieldName = "ID") => {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw createError(`Invalid ${fieldName}`, 400);
+  }
+};
+
+const normalizeDate = (date) => {
+  if (!date) {
+    throw createError("Date is required");
+  }
+
+  const dateString = String(date).slice(0, 10);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
+    throw createError("Invalid date format. Use YYYY-MM-DD");
+  }
+
+  const [year, month, day] = dateString.split("-").map(Number);
+
+  const parsedDate = new Date(
+    Date.UTC(year, month - 1, day)
+  );
+
+  if (
+    parsedDate.getUTCFullYear() !== year ||
+    parsedDate.getUTCMonth() !== month - 1 ||
+    parsedDate.getUTCDate() !== day
+  ) {
+    throw createError("Invalid calendar date");
+  }
+
+  return parsedDate;
+};
+
+const validateCategoryType = (categoryType) => {
+  const allowedCategories = ["Mcity", "OtherCompany"];
+
+  if (!allowedCategories.includes(categoryType)) {
+    throw createError(
+      "Category type must be Mcity or OtherCompany"
+    );
+  }
+
+  return categoryType;
+};
+
+// ==========================================
+// VALIDATE PRODUCT VALUES
+// ==========================================
+
+const validateProductValues = (values) => {
+  if (
+    !values ||
+    typeof values !== "object" ||
+    Array.isArray(values)
+  ) {
+    throw createError("Product values must be an object");
+  }
+
+  const validatedValues = {};
+
+  for (const [fieldName, quantity] of Object.entries(values)) {
+    if (!fieldName.trim()) {
+      throw createError("Field name cannot be empty");
+    }
+
+    const numericValue = Number(quantity);
+
+    if (
+      quantity === "" ||
+      quantity === null ||
+      !Number.isFinite(numericValue) ||
+      numericValue < 0
+    ) {
+      throw createError(
+        `Invalid quantity for field: ${fieldName}`
+      );
+    }
+
+    validatedValues[fieldName] = numericValue;
+  }
+
+  return validatedValues;
+};
+
+// ==========================================
+// GET PRODUCTS BY CATEGORY
+// ==========================================
+
+const getProductsByCategory = async (categoryType) => {
   const products = await FinishedMaterialProduct.find({
     isActive: true,
   })
     .populate("categoryId", "name")
     .sort({ name: 1 });
 
-  const normalize = (value) =>
-    String(value || "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "");
-
-  return products.filter(
-    (product) =>
-      normalize(product.categoryId?.name) === "mcity"
-  );
-};
-
-// ==========================================
-// GENERATE FULL MONTH DATES
-// ==========================================
-
-const generateMonthDates = (month, year) => {
-  const totalDays = new Date(
-    Date.UTC(year, month, 0)
-  ).getUTCDate();
-
-  const dates = [];
-
-  for (let day = 1; day <= totalDays; day++) {
-    dates.push({
-      date: new Date(
-        Date.UTC(year, month - 1, day)
-      ),
-      products: [],
-      remarks: "",
-    });
-  }
-
-  return dates;
-};
-
-// ==========================================
-// SYNC NEW PRODUCTS
-// ==========================================
-
-const syncMonthlyProducts = async (
-  monthlyRecord,
-  activeProducts
-) => {
-  const existingProductIds = new Set(
-    monthlyRecord.products.map((id) => id.toString())
-  );
-
-  let hasChanges = false;
-
-  // Add newly created active products
-  for (const product of activeProducts) {
-    const productId = product._id.toString();
-
-    if (!existingProductIds.has(productId)) {
-      monthlyRecord.products.push(product._id);
-      existingProductIds.add(productId);
-      hasChanges = true;
-    }
-  }
-
-  // Add missing products to every daily entry
-  for (const dailyEntry of monthlyRecord.dailyEntries) {
-    const dailyProductIds = new Set(
-      dailyEntry.products.map((item) =>
-        item.productId.toString()
-      )
+  return products.filter((product) => {
+    return (
+      normalize(product.categoryId?.name) ===
+      normalize(categoryType)
     );
-
-    for (const productId of monthlyRecord.products) {
-      const id = productId.toString();
-
-      if (!dailyProductIds.has(id)) {
-        dailyEntry.products.push({
-          productId,
-          quantity: 0,
-        });
-
-        hasChanges = true;
-      }
-    }
-  }
-
-  if (hasChanges) {
-    await monthlyRecord.save();
-  }
-
-  return monthlyRecord;
+  });
 };
 
 // ==========================================
-// GET / CREATE MONTHLY REPORT
+// VALIDATE PRODUCTS
 // ==========================================
 
-const getNailPackingReport = async (month, year) => {
-  const activeProducts = await getMahindraCityProducts();
+const validateProducts = async (categoryType, products) => {
+  if (!Array.isArray(products) || products.length === 0) {
+    throw createError("At least one product is required");
+  }
 
-  let monthlyRecord = await NailPacking.findOne({
-    companyName: "Mahindra City",
-    month,
-    year,
+  const categoryProducts = await getProductsByCategory(
+    categoryType
+  );
+
+  const validProductIds = new Set(
+    categoryProducts.map((product) => String(product._id))
+  );
+
+  const submittedIds = new Set();
+
+  const validatedProducts = products.map((item) => {
+    validateObjectId(item.productId, "Product ID");
+
+    const productId = String(item.productId);
+
+    if (!validProductIds.has(productId)) {
+      throw createError(
+        `Product ${productId} does not belong to ${categoryType}`
+      );
+    }
+
+    if (submittedIds.has(productId)) {
+      throw createError(
+        `Duplicate product submitted: ${productId}`
+      );
+    }
+
+    submittedIds.add(productId);
+
+    return {
+      productId,
+      values: validateProductValues(item.values),
+    };
   });
 
-  // ========================================
-  // CREATE MONTHLY DOCUMENT IF NOT EXISTS
-  // ========================================
+  return validatedProducts;
+};
 
-  if (!monthlyRecord) {
-    const productIds = activeProducts.map(
-      (product) => product._id
-    );
+// ==========================================
+// POPULATE RECORD
+// ==========================================
 
-    const dailyEntries = generateMonthDates(
-      month,
-      year
-    ).map((entry) => ({
-      ...entry,
-      products: productIds.map((productId) => ({
-        productId,
-        quantity: 0,
-      })),
-    }));
-
-    try {
-      monthlyRecord = await NailPacking.create({
-        companyName: "Mahindra City",
-        month,
-        year,
-        products: productIds,
-        dailyEntries,
-      });
-    } catch (error) {
-      // Handle simultaneous GET requests
-      if (error.code === 11000) {
-        monthlyRecord = await NailPacking.findOne({
-          companyName: "Mahindra City",
-          month,
-          year,
-        });
-      } else {
-        throw error;
-      }
-    }
-  }
-
-  if (!monthlyRecord) {
-    throw new Error("Unable to create monthly report");
-  }
-
-  // ========================================
-  // SYNC NEW PRODUCTS
-  // ========================================
-
-  await syncMonthlyProducts(
-    monthlyRecord,
-    activeProducts
-  );
-
-  // ========================================
-  // POPULATE PRODUCT DETAILS
-  // ========================================
-
-  await monthlyRecord.populate([
-    {
-      path: "products",
+const populateNailPacking = async (record) => {
+  return NailPacking.findById(record._id)
+    .populate("companyId")
+    .populate({
+      path: "products.productId",
       select: "name isActive categoryId",
-    },
-    {
-      path: "dailyEntries.products.productId",
-      select: "name isActive",
-    },
-  ]);
-
-  return monthlyRecord;
+      populate: {
+        path: "categoryId",
+        select: "name",
+      },
+    });
 };
 
 // ==========================================
-// UPDATE DAILY PRODUCTION
+// MERGE PRODUCT VALUES
 // ==========================================
 
-const updateNailPackingDaily = async (
-  monthId,
-  date,
-  data
-) => {
-  const monthlyRecord = await NailPacking.findById(
-    monthId
-  );
-
-  if (!monthlyRecord) {
-    const error = new Error(
-      "Nail packing monthly report not found"
+const mergeProducts = (existingProducts, submittedProducts) => {
+  for (const submitted of submittedProducts) {
+    const existing = existingProducts.find(
+      (item) =>
+        String(item.productId) === String(submitted.productId)
     );
-    error.statusCode = 404;
-    throw error;
+
+    if (existing) {
+      // Existing product: update submitted fields
+      for (const [fieldName, quantity] of Object.entries(
+        submitted.values
+      )) {
+        existing.values.set(fieldName, quantity);
+      }
+    } else {
+      // New product: append to same record
+      existingProducts.push({
+        productId: submitted.productId,
+        values: submitted.values,
+      });
+    }
   }
+};
 
-  // ========================================
-  // VALIDATE DATE FORMAT
-  // ========================================
+// ==========================================
+// CREATE NAIL PACKING
+// ==========================================
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    const error = new Error("Invalid date format");
-    error.statusCode = 400;
-    throw error;
-  }
+const createNailPacking = async (data) => {
+  const {
+    date,
+    categoryType,
+    companyId,
+    products,
+    remarks,
+  } = data;
 
-  const [year, month, day] = date
-    .split("-")
-    .map(Number);
+  const selectedDate = normalizeDate(date);
 
-  const selectedDate = new Date(
-    Date.UTC(year, month - 1, day)
+  validateCategoryType(categoryType);
+  validateObjectId(companyId, "Company ID");
+
+  const validatedProducts = await validateProducts(
+    categoryType,
+    products
   );
 
-  // Check actual calendar date
-  if (
-    selectedDate.getUTCFullYear() !== year ||
-    selectedDate.getUTCMonth() + 1 !== month ||
-    selectedDate.getUTCDate() !== day
-  ) {
-    const error = new Error("Invalid calendar date");
-    error.statusCode = 400;
-    throw error;
-  }
+  // Prevent duplicate record for same date/category/company
+  const existingRecord = await NailPacking.findOne({
+    date: selectedDate,
+    categoryType,
+    companyId,
+  });
 
-  if (
-    month !== monthlyRecord.month ||
-    year !== monthlyRecord.year
-  ) {
-    const error = new Error(
-      "Date does not belong to this monthly report"
+  if (existingRecord) {
+    throw createError(
+      "Nail packing record already exists for this date, category and company. Use update API.",
+      409
     );
-    error.statusCode = 400;
-    throw error;
   }
 
-  // ========================================
-  // CHECK PRODUCT IDs
-  // ========================================
+  try {
+    const record = await NailPacking.create({
+      date: selectedDate,
+      categoryType,
+      companyId,
+      products: validatedProducts,
+      remarks: remarks || "",
+    });
 
-  const monthlyProductIds = new Set(
-    monthlyRecord.products.map((id) => id.toString())
-  );
-
-  for (const item of data.products) {
-    if (!monthlyProductIds.has(item.productId)) {
-      const error = new Error(
-        "Product does not belong to this monthly report"
+    return await populateNailPacking(record);
+  } catch (error) {
+    if (error.code === 11000) {
+      throw createError(
+        "Nail packing record already exists for this date, category and company",
+        409
       );
-      error.statusCode = 400;
-      throw error;
     }
-  }
 
-  // ========================================
-  // FIND DAILY ENTRY
-  // ========================================
-
-  const dailyEntry = monthlyRecord.dailyEntries.find(
-    (entry) =>
-      entry.date.getTime() === selectedDate.getTime()
-  );
-
-  if (!dailyEntry) {
-    const error = new Error("Daily entry not found");
-    error.statusCode = 404;
     throw error;
   }
+};
 
-  // ========================================
-  // UPDATE QUANTITIES
-  // ========================================
+// ==========================================
+// GET ALL NAIL PACKING
+// ==========================================
 
-  for (const item of data.products) {
-    const existingProduct = dailyEntry.products.find(
-      (product) =>
-        product.productId.toString() === item.productId
+const getAllNailPacking = async () => {
+  const records = await NailPacking.find()
+    .populate("companyId")
+    .populate({
+      path: "products.productId",
+      select: "name isActive categoryId",
+      populate: {
+        path: "categoryId",
+        select: "name",
+      },
+    })
+    .sort({ date: -1, createdAt: -1 });
+
+  return records;
+};
+
+// ==========================================
+// GET NAIL PACKING BY ID
+// ==========================================
+
+const getNailPackingById = async (id) => {
+  validateObjectId(id, "Nail Packing ID");
+
+  const record = await NailPacking.findById(id)
+    .populate("companyId")
+    .populate({
+      path: "products.productId",
+      select: "name isActive categoryId",
+      populate: {
+        path: "categoryId",
+        select: "name",
+      },
+    });
+
+  if (!record) {
+    throw createError("Nail packing record not found", 404);
+  }
+
+  return record;
+};
+
+// ==========================================
+// UPDATE NAIL PACKING BY ID
+// ==========================================
+
+const updateNailPackingById = async (id, data) => {
+  validateObjectId(id, "Nail Packing ID");
+
+  const record = await NailPacking.findById(id);
+
+  if (!record) {
+    throw createError("Nail packing record not found", 404);
+  }
+
+  // Update date if provided
+  if (data.date !== undefined) {
+    record.date = normalizeDate(data.date);
+  }
+
+  // Update category if provided
+  if (data.categoryType !== undefined) {
+    record.categoryType = validateCategoryType(
+      data.categoryType
     );
+  }
 
-    if (existingProduct) {
-      existingProduct.quantity = item.quantity;
+  // Update company if provided
+  if (data.companyId !== undefined) {
+    validateObjectId(data.companyId, "Company ID");
+    record.companyId = data.companyId;
+  }
+
+  // Check unique combination when identifying fields change
+  if (
+    data.date !== undefined ||
+    data.categoryType !== undefined ||
+    data.companyId !== undefined
+  ) {
+    const duplicateRecord = await NailPacking.findOne({
+      _id: { $ne: record._id },
+      date: record.date,
+      categoryType: record.categoryType,
+      companyId: record.companyId,
+    });
+
+    if (duplicateRecord) {
+      throw createError(
+        "Another nail packing record already exists for this date, category and company",
+        409
+      );
     }
   }
 
-  // ========================================
-  // UPDATE REMARKS
-  // ========================================
+  // Update / append products
+  if (data.products !== undefined) {
+    const validatedProducts = await validateProducts(
+      record.categoryType,
+      data.products
+    );
 
-  dailyEntry.remarks = data.remarks ?? "";
+    mergeProducts(record.products, validatedProducts);
+  }
 
-  await monthlyRecord.save();
+  // Update remarks
+  if (data.remarks !== undefined) {
+    record.remarks = data.remarks;
+  }
 
-  // ========================================
-  // POPULATE LATEST PRODUCT NAMES
-  // ========================================
+  await record.save();
 
-  await monthlyRecord.populate([
-    {
-      path: "products",
-      select: "name isActive",
-    },
-    {
-      path: "dailyEntries.products.productId",
-      select: "name isActive",
-    },
-  ]);
-
-  return monthlyRecord;
+  return await populateNailPacking(record);
 };
+
+// ==========================================
+// EXPORTS
+// ==========================================
 
 module.exports = {
-  getNailPackingReport,
-  updateNailPackingDaily,
+  createNailPacking,
+  getAllNailPacking,
+  getNailPackingById,
+  updateNailPackingById,
 };

@@ -1,4 +1,9 @@
+
 const mongoose = require("mongoose");
+
+// =========================================
+// PRODUCT ENTRY SCHEMA
+// =========================================
 
 const nailPackingProductSchema = new mongoose.Schema(
   {
@@ -7,64 +12,57 @@ const nailPackingProductSchema = new mongoose.Schema(
       ref: "FinishedMaterialProduct",
       required: true,
     },
-    quantity: {
-      type: Number,
-      default: 0,
-      min: 0,
+
+    // Dynamic fields: base, top, reaper, box, pallet etc.
+    values: {
+      type: Map,
+      of: {
+        type: Number,
+        min: 0,
+        default: 0,
+      },
+      default: {},
     },
   },
   { _id: false }
 );
 
-const nailPackingDailySchema = new mongoose.Schema(
+// =========================================
+// MAIN NAIL PACKING SCHEMA
+// =========================================
+
+const nailPackingSchema = new mongoose.Schema(
   {
+    // Packing Date
     date: {
       type: Date,
       required: true,
     },
+
+    // Mcity / Other Company
+    categoryType: {
+      type: String,
+      enum: ["Mcity", "OtherCompany"],
+      required: true,
+    },
+
+    // Selected Company
+    companyId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Company",
+      required: true,
+    },
+
+    // Multiple Products for same company and date
     products: {
       type: [nailPackingProductSchema],
       default: [],
     },
+
     remarks: {
       type: String,
       trim: true,
       default: "",
-    },
-  },
-  { _id: false }
-);
-
-const nailPackingSchema = new mongoose.Schema(
-  {
-    companyName: {
-      type: String,
-      required: true,
-      default: "Mahindra City",
-    },
-
-    month: {
-      type: Number,
-      required: true,
-      min: 1,
-      max: 12,
-    },
-
-    year: {
-      type: Number,
-      required: true,
-    },
-
-    products: [
-      {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "FinishedMaterialProduct",
-      },
-    ],
-
-    dailyEntries: {
-      type: [nailPackingDailySchema],
-      default: [],
     },
   },
   {
@@ -72,9 +70,20 @@ const nailPackingSchema = new mongoose.Schema(
   }
 );
 
+// =========================================
+// UNIQUE RECORD
+// Same Date + Category + Company = One Record
+// =========================================
+
 nailPackingSchema.index(
-  { companyName: 1, month: 1, year: 1 },
-  { unique: true }
+  {
+    date: 1,
+    categoryType: 1,
+    companyId: 1,
+  },
+  {
+    unique: true,
+  }
 );
 
 module.exports = mongoose.model(
