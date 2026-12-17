@@ -30,18 +30,43 @@ const validateObjectId = (id, fieldName = "ID") => {
   }
 };
 
+// ==========================================
+// NORMALIZE DATE
+// Accept only YYYY-MM-DD or valid Date object
+// ==========================================
+
 const normalizeDate = (date) => {
   if (!date) {
     throw createError("Date is required");
   }
 
-  const dateString = String(date).slice(0, 10);
+  let dateString;
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
-    throw createError("Invalid date format. Use YYYY-MM-DD");
+  if (date instanceof Date) {
+    if (Number.isNaN(date.getTime())) {
+      throw createError("Invalid date value");
+    }
+
+    dateString = date.toISOString().slice(0, 10);
+  } else if (typeof date === "string") {
+    dateString = date.trim();
+  } else {
+    throw createError("Date must be a string");
   }
 
-  const [year, month, day] = dateString.split("-").map(Number);
+  const match = dateString.match(
+    /^(\d{4})-(\d{2})-(\d{2})$/
+  );
+
+  if (!match) {
+    throw createError(
+      `Invalid date format received: ${dateString}. Use YYYY-MM-DD`
+    );
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
 
   const parsedDate = new Date(
     Date.UTC(year, month - 1, day)
@@ -58,7 +83,10 @@ const normalizeDate = (date) => {
   return parsedDate;
 };
 
-// Get start and end of selected UTC date
+// ==========================================
+// GET DATE RANGE
+// ==========================================
+
 const getDateRange = (date) => {
   const startDate = normalizeDate(date);
 
@@ -70,6 +98,10 @@ const getDateRange = (date) => {
     $lt: endDate,
   };
 };
+
+// ==========================================
+// VALIDATE CATEGORY TYPE
+// ==========================================
 
 const validateCategoryType = (categoryType) => {
   const allowedCategories = ["Mcity", "OtherCompany"];
@@ -174,7 +206,7 @@ const getProductsByCategory = async (categoryType) => {
 
     const productId = String(product._id);
 
-    // Same product may exist in multiple locations
+    // Same product can exist in multiple locations
     if (!productMap.has(productId)) {
       productMap.set(productId, product);
     }
@@ -260,7 +292,7 @@ const mergeProducts = (existingProducts, submittedProducts) => {
     );
 
     if (existing) {
-      // Existing product: update submitted fields
+      // Existing product: update only submitted fields
       for (const [fieldName, quantity] of Object.entries(
         submitted.values
       )) {
@@ -277,7 +309,7 @@ const mergeProducts = (existingProducts, submittedProducts) => {
 };
 
 // ==========================================
-// CHECK DUPLICATE RECORD
+// FIND DUPLICATE RECORD
 // Same Date + Same Category + Same Company
 // ==========================================
 
@@ -303,7 +335,7 @@ const findDuplicateNailPacking = async ({
 };
 
 // ==========================================
-// CHECK DUPLICATE INDEX ERROR
+// CHECK EXPECTED DUPLICATE INDEX
 // ==========================================
 
 const isNailPackingDuplicateIndex = (error) => {
@@ -377,7 +409,6 @@ const createNailPacking = async (data) => {
 
     return await populateNailPacking(record);
   } catch (error) {
-    // Only convert the expected composite unique-index error
     if (
       error.code === 11000 &&
       isNailPackingDuplicateIndex(error)
@@ -388,7 +419,6 @@ const createNailPacking = async (data) => {
       );
     }
 
-    // Other database duplicate errors should remain visible
     throw error;
   }
 };
