@@ -56,24 +56,36 @@ const getCustomerDeliveryById = async (id) => {
 // COMMON STOCK FIELD MAPPING
 // =========================================
 
+
 const normalizeStockField = (fieldName) => {
   const key = String(fieldName || "")
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, "");
+    .replace(/[^a-z0-9]/g, "");
 
-  const aliases = {
-    reaper: "reaper",
-    otherreaper: "reaper",
-  };
+  if (!key) return null;
 
-  return aliases[key] || key;
+  // Reaper mapping
+  if (key === "reaper" || key === "otherreaper") {
+    return "reaper";
+  }
+
+  // Wooden Box mapping
+  if (
+    key.startsWith("woodenbox") ||
+    key.startsWith("pinewoodbox") ||
+    key === "box"
+  ) {
+    return "box";
+  }
+
+  // Pallet mapping
+  if (key.startsWith("pallet")) {
+    return "pallet";
+  }
+
+  return key;
 };
-
-
-// =========================================
-// UPDATE CUSTOMER DELIVERY
-// =========================================
 
 const updateCustomerDelivery = async (id, data) => {
   const session = await mongoose.startSession();
@@ -158,8 +170,9 @@ const updateCustomerDelivery = async (id, data) => {
               throw error;
             }
 
-            // Old records have stockDeductedQuantity = 0.
-            // First update deducts the full delivered quantity.
+            // Calculate stock difference
+            // Positive = deduct stock
+            // Negative = return stock
 
             const difference =
               newDeliveredQuantity - alreadyDeductedQuantity;
@@ -170,10 +183,7 @@ const updateCustomerDelivery = async (id, data) => {
             const productId =
               existingProduct.productId.toString();
 
-            // =========================================
-            // REAPER + OTHERREAPER COMMON MAPPING
-            // =========================================
-
+            // Normalize stock field name
             const fieldKey = normalizeStockField(
               existingField.fieldName
             );
@@ -236,8 +246,11 @@ const updateCustomerDelivery = async (id, data) => {
             throw error;
           }
 
+          // Support both Mongoose Map and normal Object
           const available = Number(
-            stock.values?.get(change.fieldKey) || 0
+            stock.values instanceof Map
+              ? stock.values.get(change.fieldKey) || 0
+              : stock.values?.[change.fieldKey] || 0
           );
 
           if (
@@ -271,7 +284,9 @@ const updateCustomerDelivery = async (id, data) => {
           const stock = stockRecords.get(key);
 
           const currentValue = Number(
-            stock.values?.get(change.fieldKey) || 0
+            stock.values instanceof Map
+              ? stock.values.get(change.fieldKey) || 0
+              : stock.values?.[change.fieldKey] || 0
           );
 
           const nextValue =
@@ -280,10 +295,12 @@ const updateCustomerDelivery = async (id, data) => {
           // Positive difference = reduce stock
           // Negative difference = add stock back
 
-          stock.values.set(
-            change.fieldKey,
-            nextValue
-          );
+          if (stock.values instanceof Map) {
+            stock.values.set(change.fieldKey, nextValue);
+          } else {
+            stock.values[change.fieldKey] = nextValue;
+            stock.markModified("values");
+          }
 
           await stock.save({ session });
         }
@@ -424,6 +441,7 @@ const updateCustomerDelivery = async (id, data) => {
     await session.endSession();
   }
 };
+
 
 // =========================
 // EXPORTS
