@@ -398,7 +398,7 @@ const orderSchema = new mongoose.Schema(
 // AT LEAST ONE SECTION REQUIRED
 // =========================
 
-orderSchema.pre("validate", function (next) {
+orderSchema.pre("validate", function () {
   const hasProducts =
     Array.isArray(this.products) &&
     this.products.length > 0;
@@ -413,8 +413,6 @@ orderSchema.pre("validate", function (next) {
       "Please add at least one Product / Item or Description."
     );
   }
-
-  next();
 });
 
 // =========================
