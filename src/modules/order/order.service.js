@@ -102,8 +102,16 @@ const formatProducts = (products) => {
 // CREATE CUSTOMER DELIVERY
 // =========================
 
-const createCustomerDeliveryFromOrder = async (order, session = null) => {
-  const products = order.products.map(
+
+const createCustomerDeliveryFromOrder = async (
+  order,
+  session = null
+) => {
+  // =========================
+  // DELIVERY PRODUCTS
+  // =========================
+
+  const products = (order.products || []).map(
     (product) => ({
       finishedMaterialCategoryId:
         product.finishedMaterialCategoryId,
@@ -134,6 +142,8 @@ const createCustomerDeliveryFromOrder = async (order, session = null) => {
 
             deliveredQuantity: 0,
 
+            stockDeductedQuantity: 0,
+
             pendingQuantity:
               field.requestedQuantity,
           })
@@ -147,67 +157,134 @@ const createCustomerDeliveryFromOrder = async (order, session = null) => {
     })
   );
 
+  // =========================
+  // DELIVERY DESCRIPTIONS
+  // =========================
+
+  const descriptions = (
+    order.descriptions || []
+  ).map((item) => ({
+    description:
+      item.description,
+
+    quantity:
+      item.quantity,
+
+    rate:
+      item.rate,
+
+    amount:
+      item.amount,
+
+    deliveredQuantity: 0,
+
+    pendingQuantity:
+      item.quantity,
+  }));
+
+  // =========================
+  // VALIDATE DELIVERY DETAILS
+  // =========================
+
+  if (
+    products.length === 0 &&
+    descriptions.length === 0
+  ) {
+    throw new Error(
+      "At least one delivery product or description is required."
+    );
+  }
+
+  // =========================
+  // CUSTOMER DELIVERY DATA
+  // =========================
+
   const customerDeliveryData = {
-      deliveryNo:
-        `DEL-${order.orderNo}`,
+    deliveryNo:
+      `DEL-${order.orderNo}`,
 
-      orderId:
-        order._id,
+    orderId:
+      order._id,
 
-      companyId:
-        order.companyId,
+    companyId:
+      order.companyId,
 
-      customerName:
-        order.customerName,
+    customerName:
+      order.customerName,
 
-      expectedDeliveryDate:
-        order.endDate,
+    taxAmount:
+      order.taxAmount || 0,
 
-      actualDeliveryDate:
-        null,
+    expectedDeliveryDate:
+      order.endDate,
 
-      deliveryStatus:
-        "Pending",
+    actualDeliveryDate:
+      null,
 
-      products,
+    deliveryStatus:
+      "Pending",
 
-      remarks: "",
-    };
+    products,
+
+    descriptions,
+
+    remarks: "",
+  };
+
+  // =========================
+  // CREATE CUSTOMER DELIVERY
+  // =========================
 
   let customerDelivery;
 
   if (session) {
-    const createdDeliveries = await CustomerDelivery.create(
-      [customerDeliveryData],
-      { session }
-    );
+    const createdDeliveries =
+      await CustomerDelivery.create(
+        [customerDeliveryData],
+        { session }
+      );
+
     customerDelivery = createdDeliveries[0];
   } else {
-    customerDelivery = await CustomerDelivery.create(customerDeliveryData);
+    customerDelivery =
+      await CustomerDelivery.create(
+        customerDeliveryData
+      );
   }
 
   return customerDelivery;
 };
+
 
 // =========================
 // UPDATE CUSTOMER DELIVERY
 // FROM ORDER
 // =========================
 
+
 const updateCustomerDeliveryFromOrder =
   async (order, session = null) => {
-    let customerDeliveryQuery = CustomerDelivery.findOne({
-      orderId: order._id,
-    });
+    let customerDeliveryQuery =
+      CustomerDelivery.findOne({
+        orderId: order._id,
+      });
 
-    if (session) customerDeliveryQuery = customerDeliveryQuery.session(session);
+    if (session) {
+      customerDeliveryQuery =
+        customerDeliveryQuery.session(session);
+    }
 
-    const customerDelivery = await customerDeliveryQuery;
+    const customerDelivery =
+      await customerDeliveryQuery;
 
     // Customer Delivery may not exist
     if (!customerDelivery) {
       return null;
     }
+
+    // =========================
+    // BASIC DETAILS
+    // =========================
 
     customerDelivery.customerName =
       order.customerName;
@@ -215,8 +292,15 @@ const updateCustomerDeliveryFromOrder =
     customerDelivery.expectedDeliveryDate =
       order.endDate;
 
+    customerDelivery.taxAmount =
+      order.taxAmount || 0;
+
+    // =========================
+    // UPDATE DELIVERY PRODUCTS
+    // =========================
+
     customerDelivery.products =
-      order.products.map(
+      (order.products || []).map(
         (product) => {
           const existingProduct =
             customerDelivery.products.find(
@@ -229,8 +313,7 @@ const updateCustomerDeliveryFromOrder =
           return {
             ...(existingProduct?._id
               ? {
-                  _id:
-                    existingProduct._id,
+                  _id: existingProduct._id,
                 }
               : {}),
 
@@ -250,7 +333,7 @@ const updateCustomerDeliveryFromOrder =
               product.size || "",
 
             fields:
-              product.fields.map(
+              (product.fields || []).map(
                 (field) => {
                   const existingField =
                     existingProduct?.fields?.find(
@@ -268,14 +351,12 @@ const updateCustomerDeliveryFromOrder =
                     existingField
                       ?.deliveredQuantity ?? 0;
 
-                  return {
-                    ...(existingField?._id
-                      ? {
-                          _id:
-                            existingField._id,
-                        }
-                      : {}),
+                  // Preserve stock deducted quantity
+                  const stockDeductedQuantity =
+                    existingField
+                      ?.stockDeductedQuantity ?? 0;
 
+                  return {
                     fieldId:
                       field.fieldId,
 
@@ -285,6 +366,8 @@ const updateCustomerDeliveryFromOrder =
                     orderedQuantity,
 
                     deliveredQuantity,
+
+                    stockDeductedQuantity,
 
                     pendingQuantity:
                       Math.max(
@@ -296,21 +379,97 @@ const updateCustomerDeliveryFromOrder =
                 }
               ),
 
-            // Store exactly as received
             ratePerPiece:
               product.ratePerPiece,
 
-            // Store exactly as received
             amount:
               product.amount,
           };
         }
       );
 
-    await customerDelivery.save(session ? { session } : undefined);
+    // =========================
+    // UPDATE DELIVERY DESCRIPTIONS
+    // =========================
+
+    customerDelivery.descriptions =
+      (order.descriptions || []).map(
+        (item) => {
+          const existingDescription =
+            customerDelivery.descriptions.find(
+              (existingItem) =>
+                existingItem._id?.toString() ===
+                item._id?.toString()
+            );
+
+          const quantity =
+            Number(item.quantity);
+
+          // Preserve already delivered quantity
+          const deliveredQuantity =
+            existingDescription
+              ?.deliveredQuantity ?? 0;
+
+          return {
+            ...(existingDescription?._id
+              ? {
+                  _id: existingDescription._id,
+                }
+              : item._id
+                ? {
+                    _id: item._id,
+                  }
+                : {}),
+
+            description:
+              item.description,
+
+            quantity,
+
+            rate:
+              item.rate,
+
+            amount:
+              item.amount,
+
+            deliveredQuantity,
+
+            pendingQuantity:
+              Math.max(
+                quantity - deliveredQuantity,
+                0
+              ),
+          };
+        }
+      );
+
+    // =========================
+    // VALIDATE DELIVERY DETAILS
+    // =========================
+
+    const hasProducts =
+      customerDelivery.products.length > 0;
+
+    const hasDescriptions =
+      customerDelivery.descriptions.length > 0;
+
+    if (!hasProducts && !hasDescriptions) {
+      throw new Error(
+        "At least one delivery product or description is required."
+      );
+    }
+
+    // =========================
+    // SAVE CUSTOMER DELIVERY
+    // =========================
+
+    await customerDelivery.save(
+      session ? { session } : undefined
+    );
 
     return customerDelivery;
   };
+
 
 // =========================
 // INDIVIDUAL ORDER PAYMENT

@@ -87,6 +87,7 @@ const normalizeStockField = (fieldName) => {
   return key;
 };
 
+
 const updateCustomerDelivery = async (id, data) => {
   const session = await mongoose.startSession();
   let updatedDelivery;
@@ -101,7 +102,10 @@ const updateCustomerDelivery = async (id, data) => {
 
       const oldStatus = delivery.deliveryStatus;
 
-      // Get assigned location
+      // =========================
+      // GET ASSIGNED LOCATION
+      // =========================
+
       await delivery.populate({
         path: "orderId",
         select: "assignedLocation",
@@ -112,7 +116,15 @@ const updateCustomerDelivery = async (id, data) => {
         delivery.orderId?.assignedLocation?._id ||
         delivery.orderId?.assignedLocation;
 
+      // =========================================
+      // PRODUCT DELIVERY & STOCK DEDUCTION
+      // =========================================
+
       if (data.products !== undefined) {
+        if (!Array.isArray(data.products)) {
+          throw new Error("Products must be an array.");
+        }
+
         if (!locationId) {
           const error = new Error(
             "Assigned location not found. Cannot update delivery stock."
@@ -166,6 +178,7 @@ const updateCustomerDelivery = async (id, data) => {
               const error = new Error(
                 `Invalid delivered quantity for ${existingProduct.productName} - ${existingField.fieldName}.`
               );
+
               error.statusCode = 400;
               throw error;
             }
@@ -192,6 +205,7 @@ const updateCustomerDelivery = async (id, data) => {
               const error = new Error(
                 `Stock field name missing for ${existingProduct.productName}.`
               );
+
               error.statusCode = 400;
               throw error;
             }
@@ -242,6 +256,7 @@ const updateCustomerDelivery = async (id, data) => {
             const error = new Error(
               `Stock record not found for ${change.productName} - ${change.fieldName}.`
             );
+
             error.statusCode = 400;
             throw error;
           }
@@ -320,6 +335,90 @@ const updateCustomerDelivery = async (id, data) => {
             update.existingField.pendingQuantity =
               update.pendingQuantity;
           }
+        });
+      }
+
+      // =========================================
+      // DESCRIPTION DELIVERY UPDATE
+      // NO STOCK DEDUCTION
+      // =========================================
+
+      if (data.descriptions !== undefined) {
+        if (!Array.isArray(data.descriptions)) {
+          throw new Error(
+            "Descriptions must be an array."
+          );
+        }
+
+        data.descriptions.forEach((updatedDescription) => {
+          if (!updatedDescription._id) {
+            const error = new Error(
+              "Description ID is required for delivery update."
+            );
+
+            error.statusCode = 400;
+            throw error;
+          }
+
+          const existingDescription =
+            delivery.descriptions.id(
+              updatedDescription._id
+            );
+
+          if (!existingDescription) {
+            const error = new Error(
+              "Delivery description not found."
+            );
+
+            error.statusCode = 404;
+            throw error;
+          }
+
+          if (
+            updatedDescription.deliveredQuantity === undefined
+          ) {
+            return;
+          }
+
+          const newDeliveredQuantity = Number(
+            updatedDescription.deliveredQuantity
+          );
+
+          const orderedQuantity = Number(
+            existingDescription.quantity
+          );
+
+          if (
+            !Number.isFinite(newDeliveredQuantity) ||
+            newDeliveredQuantity < 0
+          ) {
+            const error = new Error(
+              `Invalid delivered quantity for description: ${existingDescription.description}.`
+            );
+
+            error.statusCode = 400;
+            throw error;
+          }
+
+          if (newDeliveredQuantity > orderedQuantity) {
+            const error = new Error(
+              `Delivered quantity cannot exceed ordered quantity for description: ${existingDescription.description}.`
+            );
+
+            error.statusCode = 400;
+            throw error;
+          }
+
+          // Update description delivery quantity
+          existingDescription.deliveredQuantity =
+            newDeliveredQuantity;
+
+          // Calculate pending quantity
+          existingDescription.pendingQuantity =
+            Math.max(
+              orderedQuantity - newDeliveredQuantity,
+              0
+            );
         });
       }
 
@@ -409,7 +508,10 @@ const updateCustomerDelivery = async (id, data) => {
         }).session(session);
 
         if (taxRecord) {
-          await taxService.deleteTax(taxRecord._id, { session });
+          await taxService.deleteTax(
+            taxRecord._id,
+            { session }
+          );
         }
       }
 
