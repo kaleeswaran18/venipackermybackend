@@ -74,9 +74,17 @@ const stockTransferSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Actual stock transfer date selected by user
     transferDate: {
       type: Date,
+      required: true,
       default: Date.now,
+      validate: {
+        validator: function (value) {
+          return value instanceof Date && !Number.isNaN(value.getTime());
+        },
+        message: "Please provide a valid stock transfer date.",
+      },
     },
 
     remarks: {

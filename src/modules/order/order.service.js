@@ -452,6 +452,7 @@ const syncOrderPaymentToFinance = async ({
 // CREATE ORDER
 // =========================
 
+
 const createOrder = async (data, userId = null) => {
   const session = await mongoose.startSession();
 
@@ -459,264 +460,341 @@ const createOrder = async (data, userId = null) => {
     let result;
 
     await session.withTransaction(async () => {
-  const {
-    source,
-    enquiryId,
-    enquiryNo,
+      const {
+        source,
+        enquiryId,
+        enquiryNo,
 
-    customerName,
-    phone,
-    platform,
-    companyId,
-    customerLocation,
-    originalRequirement,
-    additionalDetails,
+        customerName,
+        phone,
+        platform,
+        companyId,
+        customerLocation,
+        originalRequirement,
+        additionalDetails,
 
-    deliveryAddress,
-    assignedLocation,
+        deliveryAddress,
+        assignedLocation,
 
-    startDate,
-    endDate,
+        startDate,
+        endDate,
 
-    products,
+        products,
 
-    // =========================
-    // AMOUNT VALUES
-    // =========================
+        // =========================
+        // DESCRIPTION DETAILS
+        // =========================
 
-    subTotal,
-    taxPercentage,
-    taxAmount,
-    totalAmount,
+        descriptions,
 
-    remarks,
+        // =========================
+        // AMOUNT VALUES
+        // =========================
 
-    // =========================
-    // PAYMENT VALUES
-    // =========================
+        subTotal,
+        taxPercentage,
+        taxAmount,
+        totalAmount,
 
-    alreadyPaidAmount,
-    pendingAmount,
-    paymentStatus,
+        remarks,
 
-    // =========================
-    // PAYMENT HISTORY
-    // =========================
+        // =========================
+        // PAYMENT VALUES
+        // =========================
 
-    paymentHistory,
+        alreadyPaidAmount,
+        pendingAmount,
+        paymentStatus,
 
-    // =========================
-    // DELIVERY
-    // =========================
+        // =========================
+        // PAYMENT HISTORY
+        // =========================
 
-    deliveryStatus,
-  } = data;
+        paymentHistory,
 
-  // =========================
-  // VALIDATE PRODUCTS
-  // =========================
+        // =========================
+        // DELIVERY
+        // =========================
 
-  if (
-    !Array.isArray(products) ||
-    products.length === 0
-  ) {
-    throw new Error(
-      "At least one product is required"
-    );
-  }
-
-  // =========================
-  // GENERATE ORDER NUMBER
-  // =========================
-
-  const orderNo =
-    await generateOrderNo(session);
-
-  // =========================
-  // VALIDATE INITIAL PAYMENTS
-  // =========================
-
-  // Payments entered while creating an Order are Individual Payments.
-  // Bulk allocations are added only by the Bulk Payment service.
-  const initialPayments = (paymentHistory || []).map((payment) => ({
-    ...payment,
-    paymentSource: "individual",
-    bulkPaymentId: null,
-  }));
-
-  validateOrderPayments(initialPayments);
-
-  if (
-    Number(alreadyPaidAmount || 0) > 0 &&
-    initialPayments.length === 0
-  ) {
-    throw new Error(
-      "Initial payment details are required in paymentHistory."
-    );
-  }
-
-  const customerPaymentCategory =
-    initialPayments.length > 0
-      ? await getCustomerDeliveryIncomeCategory(session)
-      : null;
-
-  // =========================
-  // CREATE ORDER
-  // =========================
-
-  const orderData = {
-      orderNo,
-
-      source,
-
-      enquiryId:
-        enquiryId || null,
-
-      enquiryNo:
-        enquiryNo || null,
-
-      customerName,
-
-      phone,
-
-      platform,
-
-      companyId,
-
-      customerLocation,
-
-      originalRequirement,
-
-      additionalDetails:
-        additionalDetails || "",
-
-      deliveryAddress,
-
-      assignedLocation,
-
-      startDate,
-
-      endDate,
+        deliveryStatus,
+      } = data;
 
       // =========================
-      // PRODUCTS
+      // VALIDATE PRODUCTS
       // =========================
 
-      products:
-        formatProducts(products),
-
-      // =========================
-      // REMARKS
-      // =========================
-
-      remarks:
-        remarks || "",
-
-      // =========================
-      // PAYMENT
-      // =========================
-
-      alreadyPaidAmount:
-        initialPayments.length > 0
-          ? initialPayments.reduce(
-              (total, payment) =>
-                total + Number(payment.paymentAmount || 0),
-              0
-            )
-          : alreadyPaidAmount ?? 0,
-
-      pendingAmount:
-        initialPayments.length > 0
-          ? Math.max(
-              Number(totalAmount || 0) -
-                initialPayments.reduce(
-                  (total, payment) =>
-                    total + Number(payment.paymentAmount || 0),
-                  0
-                ),
-              0
-            )
-          : pendingAmount ?? 0,
-
-      paymentStatus:
-        initialPayments.length > 0
-          ? (
-              initialPayments.reduce(
-                (total, payment) =>
-                  total + Number(payment.paymentAmount || 0),
-                0
-              ) >= Number(totalAmount || 0)
-                ? "Fully Received"
-                : "Partially Received"
-            )
-          : paymentStatus || "Not Received",
-
-      // =========================
-      // PAYMENT HISTORY
-      // =========================
-
-      paymentHistory:
-        initialPayments,
-
-      // =========================
-      // DELIVERY
-      // =========================
-
-      deliveryStatus:
-        deliveryStatus ||
-        "Pending",
-
-      // =========================
-      // AMOUNTS
-      // =========================
-
-      subTotal:
-        subTotal ?? 0,
-
-      taxPercentage:
-        taxPercentage ?? 0,
-
-      taxAmount:
-        taxAmount ?? 0,
-
-      totalAmount:
-        totalAmount ?? 0,
-    };
-
-  const createdOrders = await Order.create([orderData], { session });
-  const order = createdOrders[0];
-
-  // =========================
-  // CREATE CUSTOMER DELIVERY
-  // =========================
-
-  await createCustomerDeliveryFromOrder(order, session);
-
-  // =========================
-  // CREATE FINANCE INCOME
-  // FOR INITIAL PAYMENTS
-  // =========================
-
-  if (customerPaymentCategory) {
-    for (const payment of order.paymentHistory) {
-      if (payment.paymentSource === "bulk") {
-        continue;
+      if (
+        !Array.isArray(products) ||
+        products.length === 0
+      ) {
+        throw new Error(
+          "At least one product is required"
+        );
       }
 
-      await syncOrderPaymentToFinance({
-        order,
-        payment,
-        categoryId: customerPaymentCategory._id,
-        userId,
-        session,
+      // =========================
+      // VALIDATE DESCRIPTIONS
+      // =========================
+
+      const formattedDescriptions = (
+        descriptions || []
+      ).map((item, index) => {
+        const description = String(
+          item.description || ""
+        ).trim();
+
+        const quantity = Number(item.quantity);
+        const rate = Number(item.rate);
+
+        if (!description) {
+          throw new Error(
+            `Description is required at row ${index + 1}`
+          );
+        }
+
+        if (
+          !Number.isFinite(quantity) ||
+          quantity <= 0
+        ) {
+          throw new Error(
+            `Invalid quantity at description row ${index + 1}`
+          );
+        }
+
+        if (
+          !Number.isFinite(rate) ||
+          rate < 0
+        ) {
+          throw new Error(
+            `Invalid rate at description row ${index + 1}`
+          );
+        }
+
+        return {
+          description,
+          quantity,
+          rate,
+          amount: quantity * rate,
+        };
       });
-    }
-  }
 
-  await order.populate("companyId", "companyName");
-  await order.populate("assignedLocation", "name");
+      // =========================
+      // GENERATE ORDER NUMBER
+      // =========================
 
-  result = order;
+      const orderNo =
+        await generateOrderNo(session);
+
+      // =========================
+      // VALIDATE INITIAL PAYMENTS
+      // =========================
+
+      const initialPayments = (
+        paymentHistory || []
+      ).map((payment) => ({
+        ...payment,
+        paymentSource: "individual",
+        bulkPaymentId: null,
+      }));
+
+      validateOrderPayments(initialPayments);
+
+      if (
+        Number(alreadyPaidAmount || 0) > 0 &&
+        initialPayments.length === 0
+      ) {
+        throw new Error(
+          "Initial payment details are required in paymentHistory."
+        );
+      }
+
+      const customerPaymentCategory =
+        initialPayments.length > 0
+          ? await getCustomerDeliveryIncomeCategory(session)
+          : null;
+
+      // =========================
+      // CREATE ORDER
+      // =========================
+
+      const orderData = {
+        orderNo,
+
+        source,
+
+        enquiryId:
+          enquiryId || null,
+
+        enquiryNo:
+          enquiryNo || null,
+
+        customerName,
+
+        phone,
+
+        platform,
+
+        companyId,
+
+        customerLocation,
+
+        originalRequirement,
+
+        additionalDetails:
+          additionalDetails || "",
+
+        deliveryAddress,
+
+        assignedLocation,
+
+        startDate,
+
+        endDate,
+
+        // =========================
+        // PRODUCTS
+        // =========================
+
+        products:
+          formatProducts(products),
+
+        // =========================
+        // DESCRIPTION DETAILS
+        // =========================
+
+        descriptions:
+          formattedDescriptions,
+
+        // =========================
+        // REMARKS
+        // =========================
+
+        remarks:
+          remarks || "",
+
+        // =========================
+        // PAYMENT
+        // =========================
+
+        alreadyPaidAmount:
+          initialPayments.length > 0
+            ? initialPayments.reduce(
+                (total, payment) =>
+                  total +
+                  Number(payment.paymentAmount || 0),
+                0
+              )
+            : alreadyPaidAmount ?? 0,
+
+        pendingAmount:
+          initialPayments.length > 0
+            ? Math.max(
+                Number(totalAmount || 0) -
+                  initialPayments.reduce(
+                    (total, payment) =>
+                      total +
+                      Number(payment.paymentAmount || 0),
+                    0
+                  ),
+                0
+              )
+            : pendingAmount ?? 0,
+
+        paymentStatus:
+          initialPayments.length > 0
+            ? (
+                initialPayments.reduce(
+                  (total, payment) =>
+                    total +
+                    Number(payment.paymentAmount || 0),
+                  0
+                ) >= Number(totalAmount || 0)
+                  ? "Fully Received"
+                  : "Partially Received"
+              )
+            : paymentStatus || "Not Received",
+
+        // =========================
+        // PAYMENT HISTORY
+        // =========================
+
+        paymentHistory:
+          initialPayments,
+
+        // =========================
+        // DELIVERY
+        // =========================
+
+        deliveryStatus:
+          deliveryStatus ||
+          "Pending",
+
+        // =========================
+        // AMOUNTS
+        // =========================
+
+        subTotal:
+          subTotal ?? 0,
+
+        taxPercentage:
+          taxPercentage ?? 0,
+
+        taxAmount:
+          taxAmount ?? 0,
+
+        totalAmount:
+          totalAmount ?? 0,
+      };
+
+      const createdOrders = await Order.create(
+        [orderData],
+        { session }
+      );
+
+      const order = createdOrders[0];
+
+      // =========================
+      // CREATE CUSTOMER DELIVERY
+      // =========================
+
+      await createCustomerDeliveryFromOrder(
+        order,
+        session
+      );
+
+      // =========================
+      // CREATE FINANCE INCOME
+      // FOR INITIAL PAYMENTS
+      // =========================
+
+      if (customerPaymentCategory) {
+        for (const payment of order.paymentHistory) {
+          if (payment.paymentSource === "bulk") {
+            continue;
+          }
+
+          await syncOrderPaymentToFinance({
+            order,
+            payment,
+            categoryId:
+              customerPaymentCategory._id,
+            userId,
+            session,
+          });
+        }
+      }
+
+      await order.populate(
+        "companyId",
+        "companyName"
+      );
+
+      await order.populate(
+        "assignedLocation",
+        "name"
+      );
+
+      result = order;
     });
 
     return result;
@@ -764,6 +842,7 @@ const getOrderById = async (orderId) => {
 // UPDATE ORDER
 // =========================
 
+
 const updateOrder = async (
   orderId,
   data,
@@ -777,322 +856,326 @@ const updateOrder = async (
     await session.withTransaction(async () => {
       const order = await Order.findById(orderId).session(session);
 
-  if (!order) {
-    throw new Error(
-      "Order not found"
-    );
-  }
+      if (!order) {
+        throw new Error("Order not found");
+      }
 
-  // Keep existing payment IDs to identify edits versus new payments.
-  const oldPaymentIds = new Set(
-    order.paymentHistory.map((payment) =>
-      payment._id.toString()
-    )
-  );
-
-  // =========================
-  // BASIC DETAILS
-  // =========================
-
-  if (data.source !== undefined) {
-    order.source =
-      data.source;
-  }
-
-  if (data.enquiryId !== undefined) {
-    order.enquiryId =
-      data.enquiryId;
-  }
-
-  if (data.enquiryNo !== undefined) {
-    order.enquiryNo =
-      data.enquiryNo;
-  }
-
-  if (data.customerName !== undefined) {
-    order.customerName =
-      data.customerName;
-  }
-
-  if (data.phone !== undefined) {
-    order.phone =
-      data.phone;
-  }
-
-  if (data.platform !== undefined) {
-    order.platform =
-      data.platform;
-  }
-
-  if (data.companyId !== undefined) {
-    order.companyId =
-      data.companyId;
-  }
-
-  if (
-    data.customerLocation !==
-    undefined
-  ) {
-    order.customerLocation =
-      data.customerLocation;
-  }
-
-  if (
-    data.originalRequirement !==
-    undefined
-  ) {
-    order.originalRequirement =
-      data.originalRequirement;
-  }
-
-  if (
-    data.additionalDetails !==
-    undefined
-  ) {
-    order.additionalDetails =
-      data.additionalDetails;
-  }
-
-  if (
-    data.deliveryAddress !==
-    undefined
-  ) {
-    order.deliveryAddress =
-      data.deliveryAddress;
-  }
-
-  if (
-    data.assignedLocation !==
-    undefined
-  ) {
-    order.assignedLocation =
-      data.assignedLocation;
-  }
-
-  if (data.startDate !== undefined) {
-    order.startDate =
-      data.startDate;
-  }
-
-  if (data.endDate !== undefined) {
-    order.endDate =
-      data.endDate;
-  }
-
-  // =========================
-  // PRODUCTS
-  // =========================
-
-  if (data.products !== undefined) {
-    if (
-      !Array.isArray(
-        data.products
-      ) ||
-      data.products.length === 0
-    ) {
-      throw new Error(
-        "At least one product is required"
+      // Keep existing payment IDs to identify edits versus new payments.
+      const oldPaymentIds = new Set(
+        order.paymentHistory.map((payment) =>
+          payment._id.toString()
+        )
       );
-    }
 
-    order.products =
-      formatProducts(
-        data.products
-      );
-  }
+      // =========================
+      // BASIC DETAILS
+      // =========================
 
-  // =========================
-  // AMOUNT DETAILS
-  // STORE EXACTLY AS RECEIVED
-  // NO CALCULATION
-  // =========================
+      if (data.source !== undefined) {
+        order.source = data.source;
+      }
 
-  if (
-    data.subTotal !== undefined
-  ) {
-    order.subTotal =
-      data.subTotal;
-  }
+      if (data.enquiryId !== undefined) {
+        order.enquiryId = data.enquiryId;
+      }
 
-  if (
-    data.taxPercentage !==
-    undefined
-  ) {
-    order.taxPercentage =
-      data.taxPercentage;
-  }
+      if (data.enquiryNo !== undefined) {
+        order.enquiryNo = data.enquiryNo;
+      }
 
-  if (
-    data.taxAmount !== undefined
-  ) {
-    order.taxAmount =
-      data.taxAmount;
-  }
+      if (data.customerName !== undefined) {
+        order.customerName = data.customerName;
+      }
 
-  if (
-    data.totalAmount !==
-    undefined
-  ) {
-    order.totalAmount =
-      data.totalAmount;
-  }
+      if (data.phone !== undefined) {
+        order.phone = data.phone;
+      }
 
-  // =========================
-  // PAYMENT DETAILS
-  // =========================
+      if (data.platform !== undefined) {
+        order.platform = data.platform;
+      }
 
-  if (
-    data.alreadyPaidAmount !== undefined &&
-    data.paymentHistory === undefined
-  ) {
-    order.alreadyPaidAmount =
-      data.alreadyPaidAmount;
-  }
+      if (data.companyId !== undefined) {
+        order.companyId = data.companyId;
+      }
 
-  if (
-    data.pendingAmount !== undefined &&
-    data.paymentHistory === undefined
-  ) {
-    order.pendingAmount =
-      data.pendingAmount;
-  }
+      if (data.customerLocation !== undefined) {
+        order.customerLocation = data.customerLocation;
+      }
 
-  if (
-    data.paymentStatus !== undefined &&
-    data.paymentHistory === undefined
-  ) {
-    order.paymentStatus =
-      data.paymentStatus;
-  }
+      if (data.originalRequirement !== undefined) {
+        order.originalRequirement = data.originalRequirement;
+      }
 
-  // =========================
-  // PAYMENT HISTORY
-  // =========================
+      if (data.additionalDetails !== undefined) {
+        order.additionalDetails = data.additionalDetails;
+      }
 
-  let customerPaymentCategory = null;
+      if (data.deliveryAddress !== undefined) {
+        order.deliveryAddress = data.deliveryAddress;
+      }
 
-  if (data.paymentHistory !== undefined) {
-    if (!Array.isArray(data.paymentHistory)) {
-      throw new Error("Payment history must be an array.");
-    }
+      if (data.assignedLocation !== undefined) {
+        order.assignedLocation = data.assignedLocation;
+      }
 
-    // Existing entries must keep their _id.
-    // New entries may omit _id; Mongoose will generate an ID.
-    const incomingExistingIds = new Set(
-      data.paymentHistory
-        .filter((payment) => payment._id)
-        .map((payment) => payment._id.toString())
-    );
+      if (data.startDate !== undefined) {
+        order.startDate = data.startDate;
+      }
 
-    for (const oldPaymentId of oldPaymentIds) {
-      if (!incomingExistingIds.has(oldPaymentId)) {
-        throw new Error(
-          "Payment History cannot remove an existing payment. Edit the payment instead."
+      if (data.endDate !== undefined) {
+        order.endDate = data.endDate;
+      }
+
+      // =========================
+      // PRODUCTS
+      // =========================
+
+      if (data.products !== undefined) {
+        if (
+          !Array.isArray(data.products) ||
+          data.products.length === 0
+        ) {
+          throw new Error(
+            "At least one product is required"
+          );
+        }
+
+        order.products = formatProducts(data.products);
+      }
+
+      // =========================
+      // DESCRIPTION DETAILS
+      // =========================
+
+      if (data.descriptions !== undefined) {
+        if (!Array.isArray(data.descriptions)) {
+          throw new Error(
+            "Descriptions must be an array"
+          );
+        }
+
+        order.descriptions = data.descriptions.map(
+          (item, index) => {
+            const description = String(
+              item.description || ""
+            ).trim();
+
+            const quantity = Number(item.quantity);
+            const rate = Number(item.rate);
+
+            if (!description) {
+              throw new Error(
+                `Description is required at row ${index + 1}`
+              );
+            }
+
+            if (
+              !Number.isFinite(quantity) ||
+              quantity <= 0
+            ) {
+              throw new Error(
+                `Invalid quantity at description row ${index + 1}`
+              );
+            }
+
+            if (
+              !Number.isFinite(rate) ||
+              rate < 0
+            ) {
+              throw new Error(
+                `Invalid rate at description row ${index + 1}`
+              );
+            }
+
+            return {
+              ...(item._id && { _id: item._id }),
+              description,
+              quantity,
+              rate,
+              amount: quantity * rate,
+            };
+          }
         );
       }
-    }
 
-    // Preserve Bulk Payment allocations from the database.
-    // The normal Order update API may edit Individual Payments only.
-    const existingBulkPayments = new Map(
-      order.paymentHistory
-        .filter((payment) => payment.paymentSource === "bulk")
-        .map((payment) => [payment._id.toString(), payment])
-    );
+      // =========================
+      // AMOUNT DETAILS
+      // =========================
 
-    order.paymentHistory = data.paymentHistory.map((payment) => {
-      const paymentId = payment._id?.toString();
-      const existingBulkPayment = paymentId
-        ? existingBulkPayments.get(paymentId)
-        : null;
-
-      // Keep the stored bulk allocation exactly as it is.
-      if (existingBulkPayment) {
-        return existingBulkPayment.toObject();
+      if (data.subTotal !== undefined) {
+        order.subTotal = data.subTotal;
       }
 
-      // Entries submitted through the normal Order API are Individual Payments.
-      return {
-        ...payment,
-        paymentSource: "individual",
-        bulkPaymentId: null,
-      };
-    });
-
-    validateOrderPayments(order.paymentHistory);
-
-    if (order.paymentHistory.length > 0) {
-      customerPaymentCategory =
-        await getCustomerDeliveryIncomeCategory(session);
-    }
-
-    // Payment History is the source of truth
-    // whenever it is included in an update.
-    updateOrderPaymentSummary(order);
-  }
-
-  // =========================
-  // DELIVERY STATUS
-  // =========================
-
-  if (
-    data.deliveryStatus !==
-    undefined
-  ) {
-    order.deliveryStatus =
-      data.deliveryStatus;
-  }
-
-  // =========================
-  // REMARKS
-  // =========================
-
-  if (
-    data.remarks !== undefined
-  ) {
-    order.remarks =
-      data.remarks;
-  }
-
-  // =========================
-  // SAVE ORDER
-  // =========================
-
-  await order.save({ session });
-
-  // =========================
-  // SYNC FINANCE TRANSACTIONS
-  // =========================
-
-  if (
-    data.paymentHistory !== undefined &&
-    customerPaymentCategory
-  ) {
-    for (const payment of order.paymentHistory) {
-      if (payment.paymentSource === "bulk") {
-        continue;
+      if (data.taxPercentage !== undefined) {
+        order.taxPercentage = data.taxPercentage;
       }
 
-      await syncOrderPaymentToFinance({
+      if (data.taxAmount !== undefined) {
+        order.taxAmount = data.taxAmount;
+      }
+
+      if (data.totalAmount !== undefined) {
+        order.totalAmount = data.totalAmount;
+      }
+
+      // =========================
+      // PAYMENT DETAILS
+      // =========================
+
+      if (
+        data.alreadyPaidAmount !== undefined &&
+        data.paymentHistory === undefined
+      ) {
+        order.alreadyPaidAmount = data.alreadyPaidAmount;
+      }
+
+      if (
+        data.pendingAmount !== undefined &&
+        data.paymentHistory === undefined
+      ) {
+        order.pendingAmount = data.pendingAmount;
+      }
+
+      if (
+        data.paymentStatus !== undefined &&
+        data.paymentHistory === undefined
+      ) {
+        order.paymentStatus = data.paymentStatus;
+      }
+
+      // =========================
+      // PAYMENT HISTORY
+      // =========================
+
+      let customerPaymentCategory = null;
+
+      if (data.paymentHistory !== undefined) {
+        if (!Array.isArray(data.paymentHistory)) {
+          throw new Error(
+            "Payment history must be an array."
+          );
+        }
+
+        // Existing entries must keep their _id.
+        const incomingExistingIds = new Set(
+          data.paymentHistory
+            .filter((payment) => payment._id)
+            .map((payment) => payment._id.toString())
+        );
+
+        for (const oldPaymentId of oldPaymentIds) {
+          if (!incomingExistingIds.has(oldPaymentId)) {
+            throw new Error(
+              "Payment History cannot remove an existing payment. Edit the payment instead."
+            );
+          }
+        }
+
+        // Preserve Bulk Payment allocations from the database.
+        const existingBulkPayments = new Map(
+          order.paymentHistory
+            .filter(
+              (payment) =>
+                payment.paymentSource === "bulk"
+            )
+            .map((payment) => [
+              payment._id.toString(),
+              payment,
+            ])
+        );
+
+        order.paymentHistory = data.paymentHistory.map(
+          (payment) => {
+            const paymentId = payment._id?.toString();
+
+            const existingBulkPayment = paymentId
+              ? existingBulkPayments.get(paymentId)
+              : null;
+
+            // Keep the stored bulk allocation exactly as it is.
+            if (existingBulkPayment) {
+              return existingBulkPayment.toObject();
+            }
+
+            // Normal Order API entries are Individual Payments.
+            return {
+              ...payment,
+              paymentSource: "individual",
+              bulkPaymentId: null,
+            };
+          }
+        );
+
+        validateOrderPayments(order.paymentHistory);
+
+        if (order.paymentHistory.length > 0) {
+          customerPaymentCategory =
+            await getCustomerDeliveryIncomeCategory(session);
+        }
+
+        // Payment History is the source of truth.
+        updateOrderPaymentSummary(order);
+      }
+
+      // =========================
+      // DELIVERY STATUS
+      // =========================
+
+      if (data.deliveryStatus !== undefined) {
+        order.deliveryStatus = data.deliveryStatus;
+      }
+
+      // =========================
+      // REMARKS
+      // =========================
+
+      if (data.remarks !== undefined) {
+        order.remarks = data.remarks;
+      }
+
+      // =========================
+      // SAVE ORDER
+      // =========================
+
+      await order.save({ session });
+
+      // =========================
+      // SYNC FINANCE TRANSACTIONS
+      // =========================
+
+      if (
+        data.paymentHistory !== undefined &&
+        customerPaymentCategory
+      ) {
+        for (const payment of order.paymentHistory) {
+          if (payment.paymentSource === "bulk") {
+            continue;
+          }
+
+          await syncOrderPaymentToFinance({
+            order,
+            payment,
+            categoryId: customerPaymentCategory._id,
+            userId,
+            session,
+          });
+        }
+      }
+
+      // =========================
+      // SYNC CUSTOMER DELIVERY
+      // =========================
+
+      await updateCustomerDeliveryFromOrder(
         order,
-        payment,
-        categoryId: customerPaymentCategory._id,
-        userId,
-        session,
-      });
-    }
-  }
+        session
+      );
 
-  // =========================
-  // SYNC CUSTOMER DELIVERY
-  // =========================
+      await order.populate("companyId", "companyName");
+      await order.populate("assignedLocation", "name");
 
-  await updateCustomerDeliveryFromOrder(order, session);
-
-  await order.populate("companyId", "companyName");
-  await order.populate("assignedLocation", "name");
-
-  result = order;
+      result = order;
     });
 
     return result;

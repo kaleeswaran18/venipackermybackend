@@ -10,22 +10,18 @@ const fieldSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       required: true,
     },
-
     fieldName: {
       type: String,
       required: true,
       trim: true,
     },
-
     requestedQuantity: {
       type: Number,
       required: true,
       min: 0,
     },
   },
-  {
-    _id: false,
-  }
+  { _id: false }
 );
 
 // =========================
@@ -38,30 +34,25 @@ const productSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       required: true,
     },
-
     finishedMaterialCategoryName: {
       type: String,
       required: true,
       trim: true,
     },
-
     productId: {
       type: mongoose.Schema.Types.ObjectId,
       required: true,
     },
-
     productName: {
       type: String,
       required: true,
       trim: true,
     },
-
     size: {
       type: String,
       trim: true,
       default: "",
     },
-
     fields: {
       type: [fieldSchema],
       required: true,
@@ -72,22 +63,48 @@ const productSchema = new mongoose.Schema(
         message: "At least one field is required.",
       },
     },
-
     ratePerPiece: {
       type: Number,
       required: true,
       min: 0,
     },
-
     amount: {
       type: Number,
       required: true,
       min: 0,
     },
   },
+  { _id: true }
+);
+
+// =========================
+// DESCRIPTION SCHEMA (NEW)
+// =========================
+
+const descriptionSchema = new mongoose.Schema(
   {
-    _id: true,
-  }
+    description: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    quantity: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    rate: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    amount: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+  },
+  { _id: true }
 );
 
 // =========================
@@ -100,13 +117,11 @@ const paymentHistorySchema = new mongoose.Schema(
       type: Date,
       required: true,
     },
-
     paymentAmount: {
       type: Number,
       required: true,
       min: 0,
     },
-
     paymentMode: {
       type: String,
       enum: [
@@ -118,22 +133,18 @@ const paymentHistorySchema = new mongoose.Schema(
       ],
       required: true,
     },
-
     referenceNumber: {
       type: String,
       trim: true,
       default: "",
     },
-
     remarks: {
       type: String,
       trim: true,
       default: "",
     },
   },
-  {
-    _id: true,
-  }
+  { _id: true }
 );
 
 // =========================
@@ -142,9 +153,7 @@ const paymentHistorySchema = new mongoose.Schema(
 
 const orderSchema = new mongoose.Schema(
   {
-    // =========================
     // ORDER DETAILS
-    // =========================
 
     orderNo: {
       type: String,
@@ -171,9 +180,7 @@ const orderSchema = new mongoose.Schema(
       default: null,
     },
 
-    // =========================
     // CUSTOMER DETAILS
-    // =========================
 
     customerName: {
       type: String,
@@ -186,11 +193,12 @@ const orderSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
-companyId: {
-  type: mongoose.Schema.Types.ObjectId,
-  ref: "Company",
-  default: null,
-},
+
+    companyId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Company",
+      default: null,
+    },
 
     platform: {
       type: String,
@@ -222,9 +230,7 @@ companyId: {
       default: "",
     },
 
-    // =========================
     // DELIVERY DETAILS
-    // =========================
 
     deliveryAddress: {
       type: String,
@@ -232,11 +238,11 @@ companyId: {
       trim: true,
     },
 
-   assignedLocation: {
-  type: mongoose.Schema.Types.ObjectId,
-  ref: "Location",
-  required: true,
-},
+    assignedLocation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Location",
+      required: true,
+    },
 
     startDate: {
       type: Date,
@@ -248,9 +254,7 @@ companyId: {
       required: true,
     },
 
-    // =========================
     // PRODUCTS
-    // =========================
 
     products: {
       type: [productSchema],
@@ -263,9 +267,14 @@ companyId: {
       },
     },
 
-    // =========================
+    // DESCRIPTION DETAILS (NEW)
+
+    descriptions: {
+      type: [descriptionSchema],
+      default: [],
+    },
+
     // OTHER DETAILS
-    // =========================
 
     remarks: {
       type: String,
@@ -273,9 +282,7 @@ companyId: {
       default: "",
     },
 
-    // =========================
     // PAYMENT SUMMARY
-    // =========================
 
     alreadyPaidAmount: {
       type: Number,
@@ -299,18 +306,14 @@ companyId: {
       default: "Not Received",
     },
 
-    // =========================
     // PAYMENT HISTORY
-    // =========================
 
     paymentHistory: {
       type: [paymentHistorySchema],
       default: [],
     },
 
-    // =========================
     // DELIVERY STATUS
-    // =========================
 
     deliveryStatus: {
       type: String,
@@ -323,9 +326,7 @@ companyId: {
       default: "Pending",
     },
 
-    // =========================
     // AMOUNT & TAX DETAILS
-    // =========================
 
     subTotal: {
       type: Number,

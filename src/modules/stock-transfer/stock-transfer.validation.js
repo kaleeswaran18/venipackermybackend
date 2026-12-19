@@ -13,7 +13,15 @@ const stockType = Joi.string()
   .valid("item", "nail", "consumable");
 
 const unit = Joi.string()
-  .valid("kg", "g", "pcs",'roll','pkt');
+  .valid("kg", "g", "pcs", "roll", "pkt");
+
+// Transfer date validation
+const transferDate = Joi.date()
+  .iso()
+  .messages({
+    "date.base": "Transfer date must be a valid date",
+    "date.format": "Transfer date must be in ISO format",
+  });
 
 // ==========================================
 // CREATE STOCK TRANSFER VALIDATION
@@ -59,7 +67,14 @@ const createStockTransferValidation = Joi.object({
     otherwise: Joi.forbidden(),
   }),
 
-  remarks: Joi.string().trim().allow("").max(500).optional(),
+  // Actual stock transfer date
+  transferDate: transferDate.optional(),
+
+  remarks: Joi.string()
+    .trim()
+    .allow("")
+    .max(500)
+    .optional(),
 })
   .custom((value, helpers) => {
     if (String(value.fromLocation) === String(value.toLocation)) {
@@ -92,7 +107,14 @@ const updateStockTransferValidation = Joi.object({
 
   unit: unit.optional(),
 
-  remarks: Joi.string().trim().allow("").max(500).optional(),
+  // Allow updating transfer date
+  transferDate: transferDate.optional(),
+
+  remarks: Joi.string()
+    .trim()
+    .allow("")
+    .max(500)
+    .optional(),
 })
   .min(1)
   .unknown(false);
@@ -112,7 +134,10 @@ const getAllStockTransfersValidation = Joi.object({
 
   startDate: Joi.date().iso().optional(),
 
-  endDate: Joi.date().iso().min(Joi.ref("startDate")).optional(),
+  endDate: Joi.date()
+    .iso()
+    .min(Joi.ref("startDate"))
+    .optional(),
 })
   .unknown(false);
 
