@@ -65,6 +65,56 @@ const productSchema = Joi.object({
 });
 
 // =========================
+// DESCRIPTION VALIDATION
+// =========================
+
+const descriptionSchema = Joi.object({
+  description: Joi.string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .required(),
+
+  quantity: Joi.number()
+    .positive()
+    .required(),
+
+  rate: Joi.number()
+    .min(0)
+    .required(),
+
+  amount: Joi.number()
+    .min(0)
+    .required(),
+});
+
+// =========================
+// UPDATE DESCRIPTION VALIDATION
+// =========================
+
+const updateDescriptionSchema = Joi.object({
+  _id: objectId.optional(),
+
+  description: Joi.string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .optional(),
+
+  quantity: Joi.number()
+    .positive()
+    .optional(),
+
+  rate: Joi.number()
+    .min(0)
+    .optional(),
+
+  amount: Joi.number()
+    .min(0)
+    .optional(),
+});
+
+// =========================
 // PAYMENT HISTORY VALIDATION
 // =========================
 
@@ -157,11 +207,12 @@ const createOrderSchema = Joi.object({
     .max(200)
     .required(),
 
+  // ORIGINAL REQUIREMENT - OPTIONAL
   originalRequirement: Joi.string()
     .trim()
-    .min(2)
     .max(500)
-    .required(),
+    .allow("", null)
+    .optional(),
 
   additionalDetails: Joi.string()
     .trim()
@@ -195,8 +246,15 @@ const createOrderSchema = Joi.object({
 
   products: Joi.array()
     .items(productSchema)
-    .min(1)
-    .required(),
+    .default([]),
+
+  // =========================
+  // DESCRIPTIONS
+  // =========================
+
+  descriptions: Joi.array()
+    .items(descriptionSchema)
+    .default([]),
 
   // =========================
   // AMOUNT DETAILS
@@ -265,6 +323,27 @@ const createOrderSchema = Joi.object({
       "Cancelled"
     )
     .optional(),
+
+}).custom((value, helpers) => {
+
+  const hasProducts =
+    Array.isArray(value.products) &&
+    value.products.length > 0;
+
+  const hasDescriptions =
+    Array.isArray(value.descriptions) &&
+    value.descriptions.length > 0;
+
+  // At least one section is required
+  if (!hasProducts && !hasDescriptions) {
+    return helpers.error("any.custom");
+  }
+
+  return value;
+
+}).messages({
+  "any.custom":
+    "Please add at least one Product / Item or Description.",
 });
 
 // =========================
@@ -383,8 +462,8 @@ const updateOrderSchema = Joi.object({
 
   originalRequirement: Joi.string()
     .trim()
-    .min(2)
     .max(500)
+    .allow("", null)
     .optional(),
 
   additionalDetails: Joi.string()
@@ -419,7 +498,14 @@ const updateOrderSchema = Joi.object({
 
   products: Joi.array()
     .items(updateProductSchema)
-    .min(1)
+    .optional(),
+
+  // =========================
+  // DESCRIPTIONS
+  // =========================
+
+  descriptions: Joi.array()
+    .items(updateDescriptionSchema)
     .optional(),
 
   // =========================

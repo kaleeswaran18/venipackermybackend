@@ -452,7 +452,6 @@ const syncOrderPaymentToFinance = async ({
 // CREATE ORDER
 // =========================
 
-
 const createOrder = async (data, userId = null) => {
   const session = await mongoose.startSession();
 
@@ -523,21 +522,18 @@ const createOrder = async (data, userId = null) => {
       // VALIDATE PRODUCTS
       // =========================
 
-      if (
-        !Array.isArray(products) ||
-        products.length === 0
-      ) {
-        throw new Error(
-          "At least one product is required"
-        );
-      }
+      const activeProducts = Array.isArray(products)
+        ? products
+        : [];
 
       // =========================
       // VALIDATE DESCRIPTIONS
       // =========================
 
       const formattedDescriptions = (
-        descriptions || []
+        Array.isArray(descriptions)
+          ? descriptions
+          : []
       ).map((item, index) => {
         const description = String(
           item.description || ""
@@ -577,6 +573,28 @@ const createOrder = async (data, userId = null) => {
           amount: quantity * rate,
         };
       });
+
+      // =========================
+      // VALIDATE ORDER DETAILS
+      // =========================
+
+      if (
+        activeProducts.length === 0 &&
+        formattedDescriptions.length === 0
+      ) {
+        throw new Error(
+          "Please add at least one Product / Item or Description."
+        );
+      }
+
+      // =========================
+      // FORMAT PRODUCTS
+      // =========================
+
+      const formattedProducts =
+        activeProducts.length > 0
+          ? formatProducts(activeProducts)
+          : [];
 
       // =========================
       // GENERATE ORDER NUMBER
@@ -638,7 +656,8 @@ const createOrder = async (data, userId = null) => {
 
         customerLocation,
 
-        originalRequirement,
+        originalRequirement:
+          originalRequirement || "",
 
         additionalDetails:
           additionalDetails || "",
@@ -655,15 +674,13 @@ const createOrder = async (data, userId = null) => {
         // PRODUCTS
         // =========================
 
-        products:
-          formatProducts(products),
+        products: formattedProducts,
 
         // =========================
         // DESCRIPTION DETAILS
         // =========================
 
-        descriptions:
-          formattedDescriptions,
+        descriptions: formattedDescriptions,
 
         // =========================
         // REMARKS
@@ -803,6 +820,11 @@ const createOrder = async (data, userId = null) => {
   }
 };
 
+
+
+
+
+
 // =========================
 // GET ALL ORDERS
 // =========================
@@ -841,7 +863,6 @@ const getOrderById = async (orderId) => {
 // =========================
 // UPDATE ORDER
 // =========================
-
 
 const updateOrder = async (
   orderId,
@@ -904,7 +925,8 @@ const updateOrder = async (
       }
 
       if (data.originalRequirement !== undefined) {
-        order.originalRequirement = data.originalRequirement;
+        order.originalRequirement =
+          data.originalRequirement || "";
       }
 
       if (data.additionalDetails !== undefined) {
@@ -932,16 +954,16 @@ const updateOrder = async (
       // =========================
 
       if (data.products !== undefined) {
-        if (
-          !Array.isArray(data.products) ||
-          data.products.length === 0
-        ) {
+        if (!Array.isArray(data.products)) {
           throw new Error(
-            "At least one product is required"
+            "Products must be an array"
           );
         }
 
-        order.products = formatProducts(data.products);
+        order.products =
+          data.products.length > 0
+            ? formatProducts(data.products)
+            : [];
       }
 
       // =========================
@@ -996,6 +1018,24 @@ const updateOrder = async (
               amount: quantity * rate,
             };
           }
+        );
+      }
+
+      // =========================
+      // VALIDATE FINAL ORDER DETAILS
+      // =========================
+
+      const hasProducts =
+        Array.isArray(order.products) &&
+        order.products.length > 0;
+
+      const hasDescriptions =
+        Array.isArray(order.descriptions) &&
+        order.descriptions.length > 0;
+
+      if (!hasProducts && !hasDescriptions) {
+        throw new Error(
+          "Please add at least one Product / Item or Description."
         );
       }
 
@@ -1183,6 +1223,8 @@ const updateOrder = async (
     await session.endSession();
   }
 };
+
+
 
 // =========================
 // DELETE ORDER

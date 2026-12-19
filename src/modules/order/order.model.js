@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 // =========================
@@ -10,11 +11,13 @@ const fieldSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       required: true,
     },
+
     fieldName: {
       type: String,
       required: true,
       trim: true,
     },
+
     requestedQuantity: {
       type: Number,
       required: true,
@@ -34,25 +37,30 @@ const productSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       required: true,
     },
+
     finishedMaterialCategoryName: {
       type: String,
       required: true,
       trim: true,
     },
+
     productId: {
       type: mongoose.Schema.Types.ObjectId,
       required: true,
     },
+
     productName: {
       type: String,
       required: true,
       trim: true,
     },
+
     size: {
       type: String,
       trim: true,
       default: "",
     },
+
     fields: {
       type: [fieldSchema],
       required: true,
@@ -63,11 +71,13 @@ const productSchema = new mongoose.Schema(
         message: "At least one field is required.",
       },
     },
+
     ratePerPiece: {
       type: Number,
       required: true,
       min: 0,
     },
+
     amount: {
       type: Number,
       required: true,
@@ -78,7 +88,7 @@ const productSchema = new mongoose.Schema(
 );
 
 // =========================
-// DESCRIPTION SCHEMA (NEW)
+// DESCRIPTION SCHEMA
 // =========================
 
 const descriptionSchema = new mongoose.Schema(
@@ -88,16 +98,19 @@ const descriptionSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+
     quantity: {
       type: Number,
       required: true,
-      min: 0,
+      min: 0.01,
     },
+
     rate: {
       type: Number,
       required: true,
       min: 0,
     },
+
     amount: {
       type: Number,
       required: true,
@@ -117,11 +130,13 @@ const paymentHistorySchema = new mongoose.Schema(
       type: Date,
       required: true,
     },
+
     paymentAmount: {
       type: Number,
       required: true,
       min: 0,
     },
+
     paymentMode: {
       type: String,
       enum: [
@@ -133,11 +148,13 @@ const paymentHistorySchema = new mongoose.Schema(
       ],
       required: true,
     },
+
     referenceNumber: {
       type: String,
       trim: true,
       default: "",
     },
+
     remarks: {
       type: String,
       trim: true,
@@ -153,7 +170,9 @@ const paymentHistorySchema = new mongoose.Schema(
 
 const orderSchema = new mongoose.Schema(
   {
+    // =========================
     // ORDER DETAILS
+    // =========================
 
     orderNo: {
       type: String,
@@ -180,7 +199,9 @@ const orderSchema = new mongoose.Schema(
       default: null,
     },
 
+    // =========================
     // CUSTOMER DETAILS
+    // =========================
 
     customerName: {
       type: String,
@@ -218,10 +239,12 @@ const orderSchema = new mongoose.Schema(
       trim: true,
     },
 
+    // ORIGINAL REQUIREMENT - OPTIONAL
+
     originalRequirement: {
       type: String,
-      required: true,
       trim: true,
+      default: "",
     },
 
     additionalDetails: {
@@ -230,7 +253,9 @@ const orderSchema = new mongoose.Schema(
       default: "",
     },
 
+    // =========================
     // DELIVERY DETAILS
+    // =========================
 
     deliveryAddress: {
       type: String,
@@ -254,27 +279,27 @@ const orderSchema = new mongoose.Schema(
       required: true,
     },
 
+    // =========================
     // PRODUCTS
+    // =========================
 
     products: {
       type: [productSchema],
-      required: true,
-      validate: {
-        validator: function (value) {
-          return value && value.length > 0;
-        },
-        message: "At least one product is required.",
-      },
+      default: [],
     },
 
-    // DESCRIPTION DETAILS (NEW)
+    // =========================
+    // DESCRIPTION DETAILS
+    // =========================
 
     descriptions: {
       type: [descriptionSchema],
       default: [],
     },
 
+    // =========================
     // OTHER DETAILS
+    // =========================
 
     remarks: {
       type: String,
@@ -282,7 +307,9 @@ const orderSchema = new mongoose.Schema(
       default: "",
     },
 
+    // =========================
     // PAYMENT SUMMARY
+    // =========================
 
     alreadyPaidAmount: {
       type: Number,
@@ -306,14 +333,18 @@ const orderSchema = new mongoose.Schema(
       default: "Not Received",
     },
 
+    // =========================
     // PAYMENT HISTORY
+    // =========================
 
     paymentHistory: {
       type: [paymentHistorySchema],
       default: [],
     },
 
+    // =========================
     // DELIVERY STATUS
+    // =========================
 
     deliveryStatus: {
       type: String,
@@ -326,7 +357,9 @@ const orderSchema = new mongoose.Schema(
       default: "Pending",
     },
 
+    // =========================
     // AMOUNT & TAX DETAILS
+    // =========================
 
     subTotal: {
       type: Number,
@@ -352,11 +385,40 @@ const orderSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 0,
+      default: 0,
     },
   },
   {
     timestamps: true,
   }
 );
+
+// =========================
+// ORDER VALIDATION
+// AT LEAST ONE SECTION REQUIRED
+// =========================
+
+orderSchema.pre("validate", function (next) {
+  const hasProducts =
+    Array.isArray(this.products) &&
+    this.products.length > 0;
+
+  const hasDescriptions =
+    Array.isArray(this.descriptions) &&
+    this.descriptions.length > 0;
+
+  if (!hasProducts && !hasDescriptions) {
+    this.invalidate(
+      "products",
+      "Please add at least one Product / Item or Description."
+    );
+  }
+
+  next();
+});
+
+// =========================
+// EXPORT MODEL
+// =========================
 
 module.exports = mongoose.model("Order", orderSchema);
