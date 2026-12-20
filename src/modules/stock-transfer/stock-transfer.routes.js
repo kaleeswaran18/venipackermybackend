@@ -23,7 +23,7 @@ router.use(authMiddleware);
 // CREATE STOCK TRANSFER
 router.post(
   "/",
-  validationMiddleware(createStockTransferValidation),
+  // validationMiddleware(createStockTransferValidation),
   createStockTransfer
 );
 
@@ -39,7 +39,7 @@ router.get(
 // UPDATE STOCK TRANSFER
 router.patch(
   "/:id",
-  validationMiddleware(updateStockTransferValidation),
+  // validationMiddleware(updateStockTransferValidation),
   updateStockTransfer
 );
 
