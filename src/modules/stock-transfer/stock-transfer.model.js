@@ -22,7 +22,7 @@ const stockTransferSchema = new mongoose.Schema(
       required: true,
     },
 
-    // Existing stock transfer type
+    // Transfer type
     itemType: {
       type: String,
       enum: [
@@ -58,14 +58,13 @@ const stockTransferSchema = new mongoose.Schema(
         "Nail",
         "Item",
         "Consumable",
-        "FinishedMaterialProduct",
       ],
       required: function () {
         return this.itemType !== "finished_material";
       },
     },
 
-    // Finished Material category and product
+    // Finished Material details
     categoryId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "FinishedMaterial",
@@ -82,9 +81,11 @@ const stockTransferSchema = new mongoose.Schema(
       },
     },
 
-    // Dynamic fields:
-    // M CITY: base, top, reaper, otherreaper, pallet
-    // OTHERS COMPANY: box, pallet
+    // M CITY:
+    // base, top, reaper, otherreaper, pallet
+    //
+    // OTHERS COMPANY:
+    // box, pallet
     values: {
       type: Map,
       of: Number,
@@ -99,28 +100,45 @@ const stockTransferSchema = new mongoose.Schema(
             return false;
           }
 
-          return [...value.values()].every(
-            (amount) =>
-              Number.isFinite(Number(amount)) &&
-              Number(amount) >= 0
+          const amounts = [...value.values()].map(Number);
+
+          return (
+            amounts.every(
+              (amount) =>
+                Number.isFinite(amount) && amount >= 0
+            ) &&
+            amounts.some((amount) => amount > 0)
           );
         },
-        message: "Valid finished material transfer values are required.",
+        message:
+          "Valid finished material transfer values are required.",
       },
     },
 
-    // Existing normal stock
+    // Normal stock details
     quantity: {
       type: Number,
       min: 0,
+      required: function () {
+        return (
+          this.itemType !== "finished_material" &&
+          (!this.pieces || this.pieces.length === 0)
+        );
+      },
     },
 
     unit: {
       type: String,
       enum: ["kg", "g", "pcs", "roll", "pkt"],
+      required: function () {
+        return (
+          this.itemType !== "finished_material" &&
+          (!this.pieces || this.pieces.length === 0)
+        );
+      },
     },
 
-    // Existing New Item piece transfer
+    // New Item piece details
     pieces: [
       {
         pieceSizeId: {
@@ -154,7 +172,8 @@ const stockTransferSchema = new mongoose.Schema(
             !Number.isNaN(value.getTime())
           );
         },
-        message: "Please provide a valid stock transfer date.",
+        message:
+          "Please provide a valid stock transfer date.",
       },
     },
 
@@ -164,7 +183,9 @@ const stockTransferSchema = new mongoose.Schema(
       default: "",
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 // Indexes
@@ -194,6 +215,7 @@ stockTransferSchema.index({
   transferGroupId: 1,
 });
 
+// Export model
 module.exports = mongoose.model(
   "StockTransfer",
   stockTransferSchema

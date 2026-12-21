@@ -5,6 +5,9 @@ const StockTransfer = require("./stock-transfer.model");
 const Nail = require("../nails/nail.model");
 const Item = require("../items/item.model");
 const Consumable = require("../consumables/consumable.model");
+const FinishedMaterialProductStock = require(
+  "../finished-material-product-stock/finished-material-product-stock.model"
+);
 
 // ==========================================
 // HELPERS
@@ -406,6 +409,331 @@ const rollbackMovements = async (movements, isNewItem, session) => {
   }
 };
 // ==========================================
+// FINISHED MATERIAL HELPERS
+// ==========================================
+
+const ALLOWED_FINISHED_MATERIAL_FIELDS = [
+  "base",
+  "top",
+  "reaper",
+  "otherreaper",
+  "pallet",
+  "box",
+];
+
+const normalizeFinishedMaterialValues = (values = {}) => {
+  if (!values || typeof values !== "object" || Array.isArray(values)) {
+    throw createError("Finished material values must be an object");
+  }
+
+  const normalized = {};
+
+  for (const [field, rawAmount] of Object.entries(values)) {
+    if (!ALLOWED_FINISHED_MATERIAL_FIELDS.includes(field)) {
+      throw createError(`Invalid finished material field: ${field}`);
+    }
+
+    if (rawAmount === "" || rawAmount === null || rawAmount === undefined) {
+      throw createError(`Invalid amount for ${field}`);
+    }
+
+    const amount = Number(rawAmount);
+
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw createError(`Invalid amount for ${field}`);
+    }
+
+    normalized[field] = amount;
+  }
+
+  if (!Object.values(normalized).some((amount) => amount > 0)) {
+    throw createError("At least one finished material value must be greater than 0");
+  }
+
+  return normalized;
+};
+
+const getFinishedMaterialValuesObject = (values) => {
+  if (!values) return {};
+
+  if (values instanceof Map || typeof values.entries === "function") {
+    return Object.fromEntries(
+      [...values.entries()].map(([field, amount]) => [field, Number(amount) || 0])
+    );
+  }
+
+  return Object.fromEntries(
+    Object.entries(values).map(([field, amount]) => [field, Number(amount) || 0])
+  );
+};
+
+const getFinishedMaterialStockRecords = async (
+  categoryId,
+  productId,
+  fromLocation,
+  toLocation,
+  session
+) => {
+  const sourceStock = await FinishedMaterialProductStock.findOne({
+    categoryId,
+    productId,
+    locationId: fromLocation,
+  }).session(session);
+
+  const destinationStock = await FinishedMaterialProductStock.findOne({
+    categoryId,
+    productId,
+    locationId: toLocation,
+  }).session(session);
+
+  if (!sourceStock) {
+    throw createError("Source finished material stock not found", 404);
+  }
+
+  if (!destinationStock) {
+    throw createError("Destination finished material stock not found", 404);
+  }
+
+  return { sourceStock, destinationStock };
+};
+
+// direction: -1 = decrease, +1 = increase
+const adjustFinishedMaterialStock = async (
+  stockId,
+  field,
+  amount,
+  direction,
+  session
+) => {
+  if (amount <= 0) return;
+
+  const filter = { _id: stockId };
+
+  if (direction === -1) {
+    filter[`values.${field}`] = { $gte: amount };
+  }
+
+  const result = await FinishedMaterialProductStock.updateOne(
+    filter,
+    {
+      $inc: {
+        [`values.${field}`]: direction * amount,
+      },
+    },
+    { session }
+  );
+
+  if (!result.modifiedCount) {
+    throw createError(
+      direction === -1
+        ? `Insufficient finished material ${field} stock`
+        : `Failed to update finished material ${field} stock`
+    );
+  }
+};
+
+const moveFinishedMaterialStock = async (
+  sourceStockId,
+  destinationStockId,
+  field,
+  amount,
+  transferDirection,
+  session
+) => {
+  if (amount <= 0) return;
+
+  const sourceDirection = -transferDirection;
+  const destinationDirection = transferDirection;
+
+  await adjustFinishedMaterialStock(
+    sourceStockId,
+    field,
+    amount,
+    sourceDirection,
+    session
+  );
+
+  await adjustFinishedMaterialStock(
+    destinationStockId,
+    field,
+    amount,
+    destinationDirection,
+    session
+  );
+};
+
+const normalizeTransferDate = (transferDate) => {
+  if (transferDate === undefined || transferDate === null || transferDate === "") {
+    return undefined;
+  }
+
+  const parsedDate = new Date(transferDate);
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    throw createError("Invalid transfer date");
+  }
+
+  return parsedDate;
+};
+
+const createFinishedMaterialTransfers = async (data, userId, session) => {
+  const {
+    fromLocation,
+    toLocation,
+    categoryId,
+    products,
+    transferDate,
+    remarks,
+  } = data;
+
+  if (!isValidId(categoryId)) {
+    throw createError("Valid finished material category is required");
+  }
+
+  if (!Array.isArray(products) || products.length === 0) {
+    throw createError("At least one finished material product is required");
+  }
+
+  const productIds = products.map((product) => String(product.productId));
+
+  if (new Set(productIds).size !== productIds.length) {
+    throw createError("Duplicate finished material products are not allowed");
+  }
+
+  const transferGroupId = new mongoose.Types.ObjectId();
+  const createdTransfers = [];
+  const parsedTransferDate = normalizeTransferDate(transferDate);
+
+  for (const product of products) {
+    if (!isValidId(product.productId)) {
+      throw createError("Invalid finished material product ID");
+    }
+
+    const values = normalizeFinishedMaterialValues(product.values);
+
+    const { sourceStock, destinationStock } =
+      await getFinishedMaterialStockRecords(
+        categoryId,
+        product.productId,
+        fromLocation,
+        toLocation,
+        session
+      );
+
+    const sourceValues = getFinishedMaterialValuesObject(sourceStock.values);
+
+    for (const [field, amount] of Object.entries(values)) {
+      const available = Number(sourceValues[field]) || 0;
+
+      if (available < amount) {
+        throw createError(
+          `Insufficient source ${field} stock. Available: ${available}, Requested: ${amount}`
+        );
+      }
+    }
+
+    for (const [field, amount] of Object.entries(values)) {
+      await moveFinishedMaterialStock(
+        sourceStock._id,
+        destinationStock._id,
+        field,
+        amount,
+        1,
+        session
+      );
+    }
+
+    const transfer = new StockTransfer({
+      transferGroupId,
+      fromLocation,
+      toLocation,
+      itemType: "finished_material",
+      categoryId,
+      productId: product.productId,
+      values,
+      ...(parsedTransferDate && { transferDate: parsedTransferDate }),
+      transferredBy: userId,
+      remarks: remarks || "",
+    });
+
+    await transfer.save({ session });
+    createdTransfers.push(transfer);
+  }
+
+  return createdTransfers;
+};
+
+const updateFinishedMaterialTransfer = async (transfer, data, session) => {
+  if (
+    data.categoryId &&
+    String(data.categoryId) !== String(transfer.categoryId)
+  ) {
+    throw createError("Changing finished material category is not allowed");
+  }
+
+  if (
+    data.productId &&
+    String(data.productId) !== String(transfer.productId)
+  ) {
+    throw createError("Changing finished material product is not allowed");
+  }
+
+  const oldValues = getFinishedMaterialValuesObject(transfer.values);
+  const newValues =
+    data.values !== undefined
+      ? normalizeFinishedMaterialValues({ ...oldValues, ...data.values })
+      : oldValues;
+
+  const { sourceStock, destinationStock } =
+    await getFinishedMaterialStockRecords(
+      transfer.categoryId,
+      transfer.productId,
+      transfer.fromLocation,
+      transfer.toLocation,
+      session
+    );
+
+  const allFields = new Set([
+    ...Object.keys(oldValues),
+    ...Object.keys(newValues),
+  ]);
+
+  for (const field of allFields) {
+    const oldAmount = Number(oldValues[field]) || 0;
+    const newAmount = Number(newValues[field]) || 0;
+    const difference = newAmount - oldAmount;
+
+    if (difference === 0) continue;
+
+    await moveFinishedMaterialStock(
+      sourceStock._id,
+      destinationStock._id,
+      field,
+      Math.abs(difference),
+      difference > 0 ? 1 : -1,
+      session
+    );
+  }
+
+  transfer.values = newValues;
+
+  if (data.transferDate !== undefined) {
+    const parsedTransferDate = normalizeTransferDate(data.transferDate);
+    if (!parsedTransferDate) {
+      throw createError("Valid transfer date is required");
+    }
+    transfer.transferDate = parsedTransferDate;
+  }
+
+  if (data.remarks !== undefined) {
+    transfer.remarks = data.remarks;
+  }
+
+  await transfer.save({ session });
+  return transfer;
+};
+
+// ==========================================
 // CREATE STOCK TRANSFER
 // ==========================================
 
@@ -415,162 +743,163 @@ const createStockTransfer = async (data, userId) => {
 
   try {
     await session.withTransaction(async () => {
-  const {
-    fromLocation,
-    toLocation,
-    itemType,
-    category,
-    referenceId,
-    quantity,
-    unit,
-    pieces,
-    remarks,
-  } = data;
+      const {
+        fromLocation,
+        toLocation,
+        itemType,
+        category,
+        referenceId,
+        quantity,
+        unit,
+        pieces,
+        transferDate,
+        remarks,
+      } = data;
 
-  // Validate IDs
-  if (
-    !isValidId(fromLocation) ||
-    !isValidId(toLocation) ||
-    !isValidId(referenceId) ||
-    !isValidId(userId)
-  ) {
-    throw createError("Invalid location, item or user ID");
-  }
-
-  if (String(fromLocation) === String(toLocation)) {
-    throw createError("From and To locations cannot be same");
-  }
-
-  const { isNewItem } = await getTransferDetails(
-    itemType,
-    category,
-    session
-  );
-
-  // Dynamic reference model mapping
-  const referenceModel = {
-    nail: "Nail",
-    item: "Item",
-    consumable: "Consumable",
-  }[itemType];
-
-  if (!referenceModel) {
-    throw createError("Invalid reference model");
-  }
-
-  const transferData = {
-    fromLocation,
-    toLocation,
-    itemType,
-    ...(itemType === "item" && { category }),
-    referenceId,
-    referenceModel,
-  };
-
-  const { sourceStock, destinationStock } =
-    await getStockRecords(transferData, session);
-
-  let transferQuantity;
-  let normalizedPieces = [];
-
-  // New Item validation
-  if (isNewItem) {
-    normalizedPieces = normalizePieces(pieces);
-
-    if (!normalizedPieces.length) {
-      throw createError("Piece details are required");
-    }
-
-    for (const piece of normalizedPieces) {
-      const sourcePiece = sourceStock.pieces.find(
-        (p) =>
-          String(p.pieceSizeId) === piece.pieceSizeId
-      );
-
-      const destinationPiece = destinationStock.pieces.find(
-        (p) =>
-          String(p.pieceSizeId) === piece.pieceSizeId
-      );
-
-      if (!sourcePiece || sourcePiece.count < piece.count) {
-        throw createError("Insufficient source piece stock");
+      if (
+        !isValidId(fromLocation) ||
+        !isValidId(toLocation) ||
+        !isValidId(userId)
+      ) {
+        throw createError("Invalid location or user ID");
       }
 
-      if (!destinationPiece) {
-        throw createError("Destination piece size not found");
+      if (String(fromLocation) === String(toLocation)) {
+        throw createError("From and To locations cannot be same");
       }
-    }
-  } else {
-    // Normal stock validation
-    transferQuantity = Number(quantity);
 
-    if (
-      !Number.isFinite(transferQuantity) ||
-      transferQuantity <= 0
-    ) {
-      throw createError("Valid transfer quantity is required");
-    }
-
-    if (!["kg", "g", "pcs"].includes(unit)) {
-      throw createError("Valid stock unit is required");
-    }
-
-    if (Number(sourceStock.currentStock || 0) < transferQuantity) {
-      throw createError("Insufficient source stock");
-    }
-  }
-
-  const movements = [];
-
-  try {
-    // Update stock
-    if (isNewItem) {
-      for (const piece of normalizedPieces) {
-        const movement = await movePieceStock(
-          sourceStock._id,
-          destinationStock._id,
-          piece,
-          1,
+      // Finished Material does not use referenceId.
+      if (itemType === "finished_material") {
+        createdTransfer = await createFinishedMaterialTransfers(
+          data,
+          userId,
           session
         );
-
-        movements.push(movement);
+        return;
       }
-    } else {
-      const movement = await moveNormalStock(
-        sourceStock._id,
-        destinationStock._id,
-        transferQuantity,
-        1,
+
+      if (!isValidId(referenceId)) {
+        throw createError("Invalid reference ID");
+      }
+
+      const { isNewItem } = await getTransferDetails(
+        itemType,
+        category,
         session
       );
 
-      movements.push(movement);
-    }
+      const referenceModel = {
+        nail: "Nail",
+        item: "Item",
+        consumable: "Consumable",
+      }[itemType];
 
-    // Create transfer record
-    const transfer = new StockTransfer({
-      ...transferData,
+      if (!referenceModel) {
+        throw createError("Invalid reference model");
+      }
 
-      ...(isNewItem
-        ? { pieces: normalizedPieces }
-        : { quantity: transferQuantity, unit }),
+      const transferData = {
+        fromLocation,
+        toLocation,
+        itemType,
+        ...(itemType === "item" && { category }),
+        referenceId,
+        referenceModel,
+      };
 
-      transferredBy: userId,
-      remarks: remarks || "",
-    });
+      const { sourceStock, destinationStock } =
+        await getStockRecords(transferData, session);
 
-    await transfer.save({ session });
-    createdTransfer = transfer;
-  } catch (error) {
-    try {
-      await rollbackMovements(movements, isNewItem, session);
-    } catch (rollbackError) {
-      error.rollbackError = rollbackError;
-    }
+      let transferQuantity;
+      let normalizedPieces = [];
 
-    throw error;
-  }
+      if (isNewItem) {
+        normalizedPieces = normalizePieces(pieces);
+
+        if (!normalizedPieces.length) {
+          throw createError("Piece details are required");
+        }
+
+        for (const piece of normalizedPieces) {
+          const sourcePiece = sourceStock.pieces.find(
+            (p) => String(p.pieceSizeId) === piece.pieceSizeId
+          );
+
+          const destinationPiece = destinationStock.pieces.find(
+            (p) => String(p.pieceSizeId) === piece.pieceSizeId
+          );
+
+          if (!sourcePiece || sourcePiece.count < piece.count) {
+            throw createError("Insufficient source piece stock");
+          }
+
+          if (!destinationPiece) {
+            throw createError("Destination piece size not found");
+          }
+        }
+      } else {
+        transferQuantity = Number(quantity);
+
+        if (!Number.isFinite(transferQuantity) || transferQuantity <= 0) {
+          throw createError("Valid transfer quantity is required");
+        }
+
+        if (!["kg", "g", "pcs", "roll", "pkt"].includes(unit)) {
+          throw createError("Valid stock unit is required");
+        }
+
+        if (Number(sourceStock.currentStock || 0) < transferQuantity) {
+          throw createError("Insufficient source stock");
+        }
+      }
+
+      const movements = [];
+
+      try {
+        if (isNewItem) {
+          for (const piece of normalizedPieces) {
+            const movement = await movePieceStock(
+              sourceStock._id,
+              destinationStock._id,
+              piece,
+              1,
+              session
+            );
+            movements.push(movement);
+          }
+        } else {
+          const movement = await moveNormalStock(
+            sourceStock._id,
+            destinationStock._id,
+            transferQuantity,
+            1,
+            session
+          );
+          movements.push(movement);
+        }
+
+        const parsedTransferDate = normalizeTransferDate(transferDate);
+
+        const transfer = new StockTransfer({
+          ...transferData,
+          ...(isNewItem
+            ? { pieces: normalizedPieces }
+            : { quantity: transferQuantity, unit }),
+          ...(parsedTransferDate && { transferDate: parsedTransferDate }),
+          transferredBy: userId,
+          remarks: remarks || "",
+        });
+
+        await transfer.save({ session });
+        createdTransfer = transfer;
+      } catch (error) {
+        try {
+          await rollbackMovements(movements, isNewItem, session);
+        } catch (rollbackError) {
+          error.rollbackError = rollbackError;
+        }
+        throw error;
+      }
     });
 
     return createdTransfer;
@@ -606,7 +935,7 @@ const getAllStockTransfers = async (filters = {}) => {
 
   // Item Type Filter
   if (filters.itemType) {
-    if (!["item", "nail", "consumable"].includes(filters.itemType)) {
+    if (!["item", "nail", "consumable", "finished_material"].includes(filters.itemType)) {
       throw createError("Invalid stock type");
     }
 
@@ -620,6 +949,20 @@ const getAllStockTransfers = async (filters = {}) => {
     }
 
     query.referenceId = filters.referenceId;
+  }
+
+  if (filters.categoryId) {
+    if (!isValidId(filters.categoryId)) {
+      throw createError("Invalid finished material category ID");
+    }
+    query.categoryId = filters.categoryId;
+  }
+
+  if (filters.productId) {
+    if (!isValidId(filters.productId)) {
+      throw createError("Invalid finished material product ID");
+    }
+    query.productId = filters.productId;
   }
 
   // Date Filter
@@ -653,6 +996,8 @@ const getAllStockTransfers = async (filters = {}) => {
     .populate("fromLocation", "name")
     .populate("toLocation", "name")
     .populate("category", "name")
+    .populate("categoryId", "name")
+    .populate("productId", "name categoryId")
     .populate("transferredBy", "name email")
     .sort({
       transferDate: -1,
@@ -677,6 +1022,12 @@ const getAllStockTransfers = async (filters = {}) => {
         case "item":
           Model = Item;
           break;
+
+        case "finished_material":
+          return {
+            ...transfer,
+            itemName: transfer.productId?.name || "-",
+          };
 
         default:
           return {
@@ -719,11 +1070,25 @@ const getStockTransfersByLocation = async (
   };
 
   if (filters.itemType) {
-    if (!["item", "nail", "consumable"].includes(filters.itemType)) {
+    if (!["item", "nail", "consumable", "finished_material"].includes(filters.itemType)) {
       throw createError("Invalid stock type");
     }
 
     query.itemType = filters.itemType;
+  }
+
+  if (filters.categoryId) {
+    if (!isValidId(filters.categoryId)) {
+      throw createError("Invalid finished material category ID");
+    }
+    query.categoryId = filters.categoryId;
+  }
+
+  if (filters.productId) {
+    if (!isValidId(filters.productId)) {
+      throw createError("Invalid finished material product ID");
+    }
+    query.productId = filters.productId;
   }
 
   if (filters.startDate || filters.endDate) {
@@ -746,6 +1111,7 @@ const getStockTransfersByLocation = async (
         throw createError("Invalid end date");
       }
 
+      endDate.setHours(23, 59, 59, 999);
       query.transferDate.$lte = endDate;
     }
   }
@@ -754,6 +1120,8 @@ const getStockTransfersByLocation = async (
     .populate("fromLocation", "name")
     .populate("toLocation", "name")
     .populate("category", "name")
+    .populate("categoryId", "name")
+    .populate("productId", "name categoryId")
     .populate("transferredBy", "name email")
     .sort({
       transferDate: -1,
@@ -789,6 +1157,16 @@ const updateStockTransfer = async (id, data) => {
 
   if (!transfer) {
     throw createError("Stock transfer not found", 404);
+  }
+
+  // Finished Material update uses field-wise stock differences.
+  if (transfer.itemType === "finished_material") {
+    updatedTransfer = await updateFinishedMaterialTransfer(
+      transfer,
+      data,
+      session
+    );
+    return;
   }
 
   // ------------------------------------------
@@ -980,6 +1358,15 @@ const updateStockTransfer = async (id, data) => {
       }
 
       transfer.quantity = newQuantity;
+    }
+
+    // Update transfer date
+    if (data.transferDate !== undefined) {
+      const parsedTransferDate = normalizeTransferDate(data.transferDate);
+      if (!parsedTransferDate) {
+        throw createError("Valid transfer date is required");
+      }
+      transfer.transferDate = parsedTransferDate;
     }
 
     // Update remarks

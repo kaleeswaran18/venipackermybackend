@@ -1,19 +1,31 @@
-
 const stockTransferService = require("./stock-transfer.service");
 
+// ==========================================
 // CREATE STOCK TRANSFER
+// ==========================================
 const createStockTransfer = async (req, res, next) => {
   try {
-    console.log("Authenticated User:", req.user);
-console.log("Authenticated User ID:", req.user?._id);
+    const userId = req.user?.userId || req.user?._id;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authenticated user ID not found",
+      });
+    }
+
     const transfer = await stockTransferService.createStockTransfer(
       req.body,
-      req.user.userId
+      userId
     );
+
+    // Finished Material can return multiple transfer records.
+    const isMultiple = Array.isArray(transfer);
 
     return res.status(201).json({
       success: true,
       message: "Stock transfer completed successfully",
+      count: isMultiple ? transfer.length : 1,
       data: transfer,
     });
   } catch (error) {
@@ -21,7 +33,9 @@ console.log("Authenticated User ID:", req.user?._id);
   }
 };
 
+// ==========================================
 // GET ALL STOCK TRANSFERS
+// ==========================================
 const getAllStockTransfers = async (req, res, next) => {
   try {
     const transfers =
@@ -38,7 +52,9 @@ const getAllStockTransfers = async (req, res, next) => {
   }
 };
 
+// ==========================================
 // GET TRANSFERS BY LOCATION
+// ==========================================
 const getStockTransfersByLocation = async (req, res, next) => {
   try {
     const { locationId } = req.params;
@@ -60,11 +76,15 @@ const getStockTransfersByLocation = async (req, res, next) => {
   }
 };
 
+// ==========================================
 // UPDATE STOCK TRANSFER
+// ==========================================
 const updateStockTransfer = async (req, res, next) => {
   try {
+    const { id } = req.params;
+
     const transfer = await stockTransferService.updateStockTransfer(
-      req.params.id,
+      id,
       req.body
     );
 
@@ -78,6 +98,9 @@ const updateStockTransfer = async (req, res, next) => {
   }
 };
 
+// ==========================================
+// EXPORT
+// ==========================================
 module.exports = {
   createStockTransfer,
   getAllStockTransfers,
