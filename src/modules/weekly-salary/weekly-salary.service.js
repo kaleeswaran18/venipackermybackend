@@ -468,7 +468,7 @@ const updateEmployeePayment = async (
       if (existingTransaction) {
         // Existing transaction → UPDATE only
         await updateTransaction(
-          existingTransaction._id,
+          sourceData,
           transactionData,
           userId,
           { sourceModule: "Weekly-Salary", session }
