@@ -1,3 +1,4 @@
+
 const express = require("express");
 
 const router = express.Router();
@@ -7,6 +8,7 @@ const {
   getAllWeeklySalary,
   getWeeklySalaryById,
   updateWeeklySalary,
+  updateEmployeePayment,
   deleteWeeklySalary,
 } = require("./weekly-salary.controller");
 
@@ -51,6 +53,14 @@ router.patch(
   roleMiddleware("admin"),
   validationMiddleware(updateWeeklySalarySchema),
   updateWeeklySalary
+);
+
+// Update employee payment
+router.patch(
+  "/:id/employee-payment",
+  authMiddleware,
+  roleMiddleware("admin"),
+  updateEmployeePayment
 );
 
 // Delete weekly salary

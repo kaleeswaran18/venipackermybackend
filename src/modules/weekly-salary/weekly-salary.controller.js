@@ -4,14 +4,11 @@ const weeklySalaryService = require("./weekly-salary.service");
 const createWeeklySalary = async (req, res, next) => {
   try {
     const salary =
-      await weeklySalaryService.createWeeklySalary(
-        req.body
-      );
+      await weeklySalaryService.createWeeklySalary(req.body);
 
     res.status(201).json({
       success: true,
-      message:
-        "Weekly salary created successfully",
+      message: "Weekly salary created successfully",
       data: salary,
     });
   } catch (error) {
@@ -20,19 +17,14 @@ const createWeeklySalary = async (req, res, next) => {
 };
 
 // Get all weekly salaries
-const getAllWeeklySalary = async (
-  req,
-  res,
-  next
-) => {
+const getAllWeeklySalary = async (req, res, next) => {
   try {
     const salaries =
       await weeklySalaryService.getAllWeeklySalary();
 
     res.status(200).json({
       success: true,
-      message:
-        "Weekly salaries fetched successfully",
+      message: "Weekly salaries fetched successfully",
       data: salaries,
     });
   } catch (error) {
@@ -41,11 +33,7 @@ const getAllWeeklySalary = async (
 };
 
 // Get weekly salary by ID
-const getWeeklySalaryById = async (
-  req,
-  res,
-  next
-) => {
+const getWeeklySalaryById = async (req, res, next) => {
   try {
     const salary =
       await weeklySalaryService.getWeeklySalaryById(
@@ -54,8 +42,7 @@ const getWeeklySalaryById = async (
 
     res.status(200).json({
       success: true,
-      message:
-        "Weekly salary fetched successfully",
+      message: "Weekly salary fetched successfully",
       data: salary,
     });
   } catch (error) {
@@ -64,11 +51,7 @@ const getWeeklySalaryById = async (
 };
 
 // Update weekly salary
-const updateWeeklySalary = async (
-  req,
-  res,
-  next
-) => {
+const updateWeeklySalary = async (req, res, next) => {
   try {
     const salary =
       await weeklySalaryService.updateWeeklySalary(
@@ -78,8 +61,27 @@ const updateWeeklySalary = async (
 
     res.status(200).json({
       success: true,
-      message:
-        "Weekly salary updated successfully",
+      message: "Weekly salary updated successfully",
+      data: salary,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Update employee payment
+const updateEmployeePayment = async (req, res, next) => {
+  try {
+    const salary =
+      await weeklySalaryService.updateEmployeePayment(
+        req.params.id,
+        req.body,
+        req.user.userId
+      );
+
+    res.status(200).json({
+      success: true,
+      message: "Employee payment updated successfully",
       data: salary,
     });
   } catch (error) {
@@ -88,11 +90,7 @@ const updateWeeklySalary = async (
 };
 
 // Delete weekly salary
-const deleteWeeklySalary = async (
-  req,
-  res,
-  next
-) => {
+const deleteWeeklySalary = async (req, res, next) => {
   try {
     const result =
       await weeklySalaryService.deleteWeeklySalary(
@@ -116,5 +114,6 @@ module.exports = {
   getAllWeeklySalary,
   getWeeklySalaryById,
   updateWeeklySalary,
+  updateEmployeePayment,
   deleteWeeklySalary,
 };
