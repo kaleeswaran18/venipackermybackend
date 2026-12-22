@@ -451,6 +451,7 @@ const updateEmployeePayment = async (
         paymentStatus === "Paid" ? amount : 0;
 
       const transactionData = {
+        entryMode: "automatic",
         type: "expense",
         categoryId: category._id,
         amount: transactionAmount,
