@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 // =========================
@@ -83,6 +84,33 @@ const weeklySalaryEmployeeSchema =
         type: Number,
         default: 0,
         min: 0,
+      },
+
+      // =========================
+      // EMPLOYEE PAYMENT DETAILS
+      // =========================
+
+      paidAmount: {
+        type: Number,
+        default: 0,
+        min: 0,
+      },
+
+      paymentStatus: {
+        type: String,
+        enum: ["Paid", "Unpaid"],
+        default: "Unpaid",
+      },
+
+      paymentDate: {
+        type: Date,
+        default: null,
+      },
+
+      paymentRemark: {
+        type: String,
+        trim: true,
+        default: "",
       },
     },
     {

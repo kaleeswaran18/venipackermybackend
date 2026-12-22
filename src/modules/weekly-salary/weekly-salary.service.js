@@ -1,8 +1,25 @@
 
+const mongoose = require("mongoose");
+
 const WeeklySalary = require("./weekly-salary.model");
 const Employee = require("../employee/employee.model");
 const EmployeeAttendance = require(
   "../employee-attendance/employee-attendance.model"
+);
+
+const FinanceCategory = require(
+  "../finance-category/finance-category.model"
+);
+
+const FinanceTransaction = require(
+  "../finance-transaction/finance-transaction.model"
+);
+
+const {
+  createTransaction,
+  updateTransaction,
+} = require(
+  "../finance-transaction/finance-transaction.service"
 );
 
 // =========================
@@ -12,31 +29,22 @@ const EmployeeAttendance = require(
 
 const getWeekRange = (date) => {
   const currentDate = new Date(date);
-
   const day = currentDate.getDay();
 
   const weekStartDate = new Date(currentDate);
-  weekStartDate.setDate(
-    currentDate.getDate() - day
-  );
+  weekStartDate.setDate(currentDate.getDate() - day);
   weekStartDate.setHours(0, 0, 0, 0);
 
   const weekEndDate = new Date(weekStartDate);
-  weekEndDate.setDate(
-    weekStartDate.getDate() + 6
-  );
+  weekEndDate.setDate(weekStartDate.getDate() + 6);
   weekEndDate.setHours(23, 59, 59, 999);
 
-  return {
-    weekStartDate,
-    weekEndDate,
-  };
+  return { weekStartDate, weekEndDate };
 };
 
 // =========================
 // CALCULATE EMPLOYEE SALARY
 // =========================
-
 
 const calculateEmployeeSalary = (
   employee,
@@ -51,30 +59,14 @@ const calculateEmployeeSalary = (
   let totalAdvance = 0;
 
   employeeAttendance.days.forEach((day) => {
-    if (day.status === "Working") {
-      workingDays++;
-    }
+    if (day.status === "Working") workingDays++;
+    if (day.status === "Half Day") halfDays++;
+    if (day.status === "Leave") leaveDays++;
 
-    if (day.status === "Half Day") {
-      halfDays++;
-    }
-
-    if (day.status === "Leave") {
-      leaveDays++;
-    }
-
-    totalWorkingHours +=
-      Number(day.workingHours || 0);
+    totalWorkingHours += Number(day.workingHours || 0);
 
     const otHours = Number(day.otHours || 0);
-
     totalOTHours += otHours;
-
-    // =========================
-    // DAILY OT CALCULATION
-    // 1 TO 4 HOURS = ₹50 PER HOUR
-    // 5 OR MORE HOURS = DAILY WAGE
-    // =========================
 
     if (otHours >= 5) {
       totalOTAmount += Number(employee.dailyWage || 0);
@@ -82,13 +74,8 @@ const calculateEmployeeSalary = (
       totalOTAmount += otHours * 50;
     }
 
-    totalAdvance +=
-      Number(day.advance?.amount || 0);
+    totalAdvance += Number(day.advance?.amount || 0);
   });
-
-  // =========================
-  // BASIC SALARY
-  // =========================
 
   const dailyWage = Number(employee.dailyWage || 0);
 
@@ -96,22 +83,8 @@ const calculateEmployeeSalary = (
     workingDays * dailyWage +
     halfDays * (dailyWage / 2);
 
-  // =========================
-  // OT AMOUNT
-  // =========================
-
   const otAmount = totalOTAmount;
-
-  // =========================
-  // GROSS SALARY
-  // =========================
-
-  const grossSalary =
-    basicSalary + otAmount;
-
-  // =========================
-  // FINAL PAYABLE
-  // =========================
+  const grossSalary = basicSalary + otAmount;
 
   const finalPayable = Math.max(
     grossSalary - totalAdvance,
@@ -135,7 +108,6 @@ const calculateEmployeeSalary = (
   };
 };
 
-
 // =========================
 // PROCESS ONE EMPLOYEE
 // WEEKLY SALARY
@@ -147,25 +119,16 @@ const processEmployeeWeeklySalary = async ({
   employeeId,
   session = null,
 }) => {
-  if (
-    !weekStartDate ||
-    !weekEndDate ||
-    !employeeId
-  ) {
+  if (!weekStartDate || !weekEndDate || !employeeId) {
     throw new Error(
       "Week dates and employee ID are required"
     );
   }
 
-  // =========================
-  // GET WEEKLY ATTENDANCE
-  // =========================
-
-  const attendance =
-    await EmployeeAttendance.findOne({
-      weekStartDate,
-      weekEndDate,
-    }).session(session);
+  const attendance = await EmployeeAttendance.findOne({
+    weekStartDate,
+    weekEndDate,
+  }).session(session);
 
   if (!attendance) {
     throw new Error(
@@ -173,32 +136,20 @@ const processEmployeeWeeklySalary = async ({
     );
   }
 
-  // =========================
-  // GET EMPLOYEE
-  // =========================
-
-  const employee =
-    await Employee.findById(employeeId).session(session);
+  const employee = await Employee.findById(employeeId)
+    .session(session);
 
   if (!employee) {
-    throw new Error(
-      `Employee not found: ${employeeId}`
-    );
+    throw new Error(`Employee not found: ${employeeId}`);
   }
-
-  // =========================
-  // FIND EMPLOYEE ATTENDANCE
-  // =========================
 
   let employeeAttendance = null;
 
   for (const location of attendance.locations) {
-    const foundEmployee =
-      location.employees.find(
-        (item) =>
-          item.employeeId.toString() ===
-          employeeId.toString()
-      );
+    const foundEmployee = location.employees.find(
+      (item) =>
+        item.employeeId.toString() === employeeId.toString()
+    );
 
     if (foundEmployee) {
       employeeAttendance = foundEmployee;
@@ -212,40 +163,32 @@ const processEmployeeWeeklySalary = async ({
     );
   }
 
-  // =========================
-  // CALCULATE EMPLOYEE SALARY
-  // =========================
+  const salaryEmployee = calculateEmployeeSalary(
+    employee,
+    employeeAttendance
+  );
 
-  const salaryEmployee =
-    calculateEmployeeSalary(
-      employee,
-      employeeAttendance
-    );
-
-  // =========================
-  // FIND WEEKLY SALARY
-  // ONE DOCUMENT PER WEEK
-  // =========================
-
-  let weeklySalary =
-    await WeeklySalary.findOne({
-      weekStartDate,
-      weekEndDate,
-    }).session(session);
-
-  // =========================
-  // CREATE WEEKLY DOCUMENT
-  // IF NOT EXISTS
-  // =========================
+  let weeklySalary = await WeeklySalary.findOne({
+    weekStartDate,
+    weekEndDate,
+  }).session(session);
 
   if (!weeklySalary) {
     try {
+      const employeeData = {
+        ...salaryEmployee,
+        paidAmount: 0,
+        paymentStatus: "Unpaid",
+        paymentDate: null,
+        paymentRemark: "",
+      };
+
       if (session) {
         [weeklySalary] = await WeeklySalary.create(
           [{
             weekStartDate,
             weekEndDate,
-            employees: [salaryEmployee],
+            employees: [employeeData],
             paid: false,
           }],
           { session }
@@ -254,59 +197,53 @@ const processEmployeeWeeklySalary = async ({
         weeklySalary = await WeeklySalary.create({
           weekStartDate,
           weekEndDate,
-          employees: [salaryEmployee],
+          employees: [employeeData],
           paid: false,
         });
       }
 
       return weeklySalary;
     } catch (error) {
-      // Another employee may have created
-      // the same weekly document concurrently.
-
       if (error.code !== 11000 || session) {
         throw error;
       }
 
-      weeklySalary =
-        await WeeklySalary.findOne({
-          weekStartDate,
-          weekEndDate,
-        });
+      weeklySalary = await WeeklySalary.findOne({
+        weekStartDate,
+        weekEndDate,
+      });
 
-      if (!weeklySalary) {
-        throw error;
-      }
+      if (!weeklySalary) throw error;
     }
   }
-
-  // =========================
-  // FIND EXISTING EMPLOYEE
-  // =========================
 
   const existingEmployeeIndex =
     weeklySalary.employees.findIndex(
       (item) =>
-        item.employeeId.toString() ===
-        employeeId.toString()
+        item.employeeId.toString() === employeeId.toString()
     );
-
-  // =========================
-  // UPDATE EXISTING EMPLOYEE
-  // =========================
 
   if (existingEmployeeIndex !== -1) {
-    weeklySalary.employees[
-      existingEmployeeIndex
-    ] = salaryEmployee;
-  } else {
-    // =========================
-    // ADD NEW EMPLOYEE
-    // =========================
+    const existingEmployee =
+      weeklySalary.employees[existingEmployeeIndex];
 
-    weeklySalary.employees.push(
-      salaryEmployee
-    );
+    // Preserve existing payment details
+    weeklySalary.employees[existingEmployeeIndex] = {
+      ...salaryEmployee,
+      paidAmount: existingEmployee.paidAmount || 0,
+      paymentStatus:
+        existingEmployee.paymentStatus || "Unpaid",
+      paymentDate: existingEmployee.paymentDate || null,
+      paymentRemark: existingEmployee.paymentRemark || "",
+    };
+  } else {
+    weeklySalary.employees.push({
+      ...salaryEmployee,
+      paidAmount: 0,
+      paymentStatus: "Unpaid",
+      paymentDate: null,
+      paymentRemark: "",
+    });
   }
 
   await weeklySalary.save(session ? { session } : {});
@@ -316,7 +253,6 @@ const processEmployeeWeeklySalary = async ({
 
 // =========================
 // CREATE WEEKLY SALARY
-// EXISTING BULK FUNCTION
 // =========================
 
 const createWeeklySalary = async (data) => {
@@ -333,23 +269,14 @@ const createWeeklySalary = async (data) => {
     );
   }
 
-  if (
-    !employees ||
-    !Array.isArray(employees) ||
-    employees.length === 0
-  ) {
+  if (!Array.isArray(employees) || employees.length === 0) {
     throw new Error("Employees are required");
   }
 
-  // =========================
-  // CHECK DUPLICATE WEEKLY SALARY
-  // =========================
-
-  const existingSalary =
-    await WeeklySalary.findOne({
-      weekStartDate,
-      weekEndDate,
-    });
+  const existingSalary = await WeeklySalary.findOne({
+    weekStartDate,
+    weekEndDate,
+  });
 
   if (existingSalary) {
     throw new Error(
@@ -357,15 +284,10 @@ const createWeeklySalary = async (data) => {
     );
   }
 
-  // =========================
-  // GET WEEKLY ATTENDANCE
-  // =========================
-
-  const attendance =
-    await EmployeeAttendance.findOne({
-      weekStartDate,
-      weekEndDate,
-    });
+  const attendance = await EmployeeAttendance.findOne({
+    weekStartDate,
+    weekEndDate,
+  });
 
   if (!attendance) {
     throw new Error(
@@ -375,15 +297,10 @@ const createWeeklySalary = async (data) => {
 
   const salaryEmployees = [];
 
-  // =========================
-  // PROCESS EMPLOYEES
-  // =========================
-
   for (const employeeData of employees) {
-    const employee =
-      await Employee.findById(
-        employeeData.employeeId
-      );
+    const employee = await Employee.findById(
+      employeeData.employeeId
+    );
 
     if (!employee) {
       throw new Error(
@@ -394,12 +311,11 @@ const createWeeklySalary = async (data) => {
     let employeeAttendance = null;
 
     for (const location of attendance.locations) {
-      const foundEmployee =
-        location.employees.find(
-          (item) =>
-            item.employeeId.toString() ===
-            employeeData.employeeId.toString()
-        );
+      const foundEmployee = location.employees.find(
+        (item) =>
+          item.employeeId.toString() ===
+          employeeData.employeeId.toString()
+      );
 
       if (foundEmployee) {
         employeeAttendance = foundEmployee;
@@ -413,28 +329,177 @@ const createWeeklySalary = async (data) => {
       );
     }
 
-    const salaryEmployee =
-      calculateEmployeeSalary(
-        employee,
-        employeeAttendance
-      );
+    const salaryEmployee = calculateEmployeeSalary(
+      employee,
+      employeeAttendance
+    );
 
-    salaryEmployees.push(salaryEmployee);
+    salaryEmployees.push({
+      ...salaryEmployee,
+      paidAmount: 0,
+      paymentStatus: "Unpaid",
+      paymentDate: null,
+      paymentRemark: "",
+    });
   }
 
-  // =========================
-  // CREATE WEEKLY SALARY
-  // =========================
-
-  const weeklySalary =
-    await WeeklySalary.create({
-      weekStartDate,
-      weekEndDate,
-      employees: salaryEmployees,
-      paid,
-    });
+  const weeklySalary = await WeeklySalary.create({
+    weekStartDate,
+    weekEndDate,
+    employees: salaryEmployees,
+    paid,
+  });
 
   return weeklySalary;
+};
+
+// =========================
+// UPDATE EMPLOYEE PAYMENT
+// FINANCE TRANSACTION
+// =========================
+
+const updateEmployeePayment = async (
+  weeklySalaryId,
+  data,
+  userId
+) => {
+  const {
+    employeeId,
+    paidAmount,
+    paymentStatus,
+    paymentDate,
+    paymentRemark = "",
+  } = data;
+
+  if (!mongoose.Types.ObjectId.isValid(weeklySalaryId)) {
+    throw new Error("Invalid weekly salary ID");
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(employeeId)) {
+    throw new Error("Invalid employee ID");
+  }
+
+  if (!["Paid", "Unpaid"].includes(paymentStatus)) {
+    throw new Error("Invalid payment status");
+  }
+
+  const amount = Number(paidAmount);
+
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new Error("Payment amount must be zero or greater");
+  }
+
+  if (paymentStatus === "Paid" && !paymentDate) {
+    throw new Error("Payment date is required");
+  }
+
+  const session = await mongoose.startSession();
+
+  let updatedSalary;
+
+  try {
+    await session.withTransaction(async () => {
+      const weeklySalary = await WeeklySalary.findById(
+        weeklySalaryId
+      ).session(session);
+
+      if (!weeklySalary) {
+        throw new Error("Weekly salary not found");
+      }
+
+      const employeeIndex =
+        weeklySalary.employees.findIndex(
+          (item) =>
+            item.employeeId.toString() ===
+            employeeId.toString()
+        );
+
+      if (employeeIndex === -1) {
+        throw new Error(
+          "Employee not found in this weekly salary"
+        );
+      }
+
+      const salaryEmployee =
+        weeklySalary.employees[employeeIndex];
+
+      const category = await FinanceCategory.findOne({
+        name: "Weekly-Salary",
+        type: "expense",
+      }).session(session);
+
+      if (!category) {
+        throw new Error(
+          "Weekly-Salary finance category not found"
+        );
+      }
+
+      const sourceData = {
+        sourceModule: "Weekly-Salary",
+        sourceId: weeklySalary._id,
+        sourcePaymentId: salaryEmployee.employeeId,
+        sourceType: "employee-weekly-salary",
+      };
+
+      const existingTransaction =
+        await FinanceTransaction.findOne({
+          ...sourceData,
+          isDeleted: false,
+        }).session(session);
+
+      const transactionAmount =
+        paymentStatus === "Paid" ? amount : 0;
+
+      const transactionData = {
+        type: "expense",
+        categoryId: category._id,
+        amount: transactionAmount,
+        transactionDate: paymentDate
+          ? new Date(paymentDate)
+          : new Date(),
+        paymentMethod: "cash",
+        description: paymentRemark
+          ? `Weekly Salary - ${salaryEmployee.name} - ${paymentRemark}`
+          : `Weekly Salary - ${salaryEmployee.name}`,
+        ...sourceData,
+      };
+
+      if (existingTransaction) {
+        // Existing transaction → UPDATE only
+        await updateTransaction(
+          existingTransaction._id,
+          transactionData,
+          userId,
+          { sourceModule: "Weekly-Salary", session }
+        );
+      } else if (paymentStatus === "Paid") {
+        // First payment → CREATE
+        await createTransaction(
+          transactionData,
+          userId,
+          {
+            sourceModule: "Weekly-Salary",
+            session,
+          }
+        );
+      }
+
+      salaryEmployee.paidAmount = amount;
+      salaryEmployee.paymentStatus = paymentStatus;
+      salaryEmployee.paymentDate = paymentDate
+        ? new Date(paymentDate)
+        : null;
+      salaryEmployee.paymentRemark = paymentRemark;
+
+      await weeklySalary.save({ session });
+
+      updatedSalary = weeklySalary;
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  return updatedSalary;
 };
 
 // =========================
@@ -458,17 +523,14 @@ const getAllWeeklySalary = async () => {
 // =========================
 
 const getWeeklySalaryById = async (id) => {
-  const salary =
-    await WeeklySalary.findById(id)
-      .populate(
-        "employees.employeeId",
-        "_id employeeCode name phone"
-      );
+  const salary = await WeeklySalary.findById(id)
+    .populate(
+      "employees.employeeId",
+      "_id employeeCode name phone"
+    );
 
   if (!salary) {
-    throw new Error(
-      "Weekly salary not found"
-    );
+    throw new Error("Weekly salary not found");
   }
 
   return salary;
@@ -478,37 +540,53 @@ const getWeeklySalaryById = async (id) => {
 // UPDATE WEEKLY SALARY
 // =========================
 
-const updateWeeklySalary = async (
-  id,
-  data
-) => {
-  const salary =
-    await WeeklySalary.findById(id);
+const updateWeeklySalary = async (id, data) => {
+  const salary = await WeeklySalary.findById(id);
 
   if (!salary) {
-    throw new Error(
-      "Weekly salary not found"
-    );
+    throw new Error("Weekly salary not found");
   }
 
   if (data.weekStartDate !== undefined) {
-    salary.weekStartDate =
-      data.weekStartDate;
+    salary.weekStartDate = data.weekStartDate;
   }
 
   if (data.weekEndDate !== undefined) {
-    salary.weekEndDate =
-      data.weekEndDate;
+    salary.weekEndDate = data.weekEndDate;
   }
 
   if (data.employees !== undefined) {
-    salary.employees =
-      data.employees;
+    for (const incomingEmployee of data.employees) {
+      const existingEmployee = salary.employees.find(
+        (item) =>
+          item.employeeId.toString() ===
+          incomingEmployee.employeeId.toString()
+      );
+
+      if (existingEmployee) {
+        const paymentFields = {
+          paidAmount: existingEmployee.paidAmount || 0,
+          paymentStatus:
+            existingEmployee.paymentStatus || "Unpaid",
+          paymentDate: existingEmployee.paymentDate || null,
+          paymentRemark: existingEmployee.paymentRemark || "",
+        };
+
+        Object.assign(existingEmployee, incomingEmployee, paymentFields);
+      } else {
+        salary.employees.push({
+          ...incomingEmployee,
+          paidAmount: 0,
+          paymentStatus: "Unpaid",
+          paymentDate: null,
+          paymentRemark: "",
+        });
+      }
+    }
   }
 
   if (data.paid !== undefined) {
-    salary.paid =
-      data.paid;
+    salary.paid = data.paid;
   }
 
   await salary.save();
@@ -521,20 +599,16 @@ const updateWeeklySalary = async (
 // =========================
 
 const deleteWeeklySalary = async (id) => {
-  const salary =
-    await WeeklySalary.findById(id);
+  const salary = await WeeklySalary.findById(id);
 
   if (!salary) {
-    throw new Error(
-      "Weekly salary not found"
-    );
+    throw new Error("Weekly salary not found");
   }
 
   await WeeklySalary.findByIdAndDelete(id);
 
   return {
-    message:
-      "Weekly salary deleted successfully",
+    message: "Weekly salary deleted successfully",
     id,
   };
 };
@@ -546,6 +620,7 @@ const deleteWeeklySalary = async (id) => {
 module.exports = {
   createWeeklySalary,
   processEmployeeWeeklySalary,
+  updateEmployeePayment,
   getAllWeeklySalary,
   getWeeklySalaryById,
   updateWeeklySalary,
