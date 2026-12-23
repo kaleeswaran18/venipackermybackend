@@ -152,6 +152,66 @@ const normalizePieces = (pieces = []) => {
 };
 
 // ==========================================
+// OPENING STOCK HISTORY HELPERS
+// ==========================================
+
+const createOpeningStockSnapshot = (stock) => ({
+  quantity: Number(stock?.quantity || 0),
+  currentStock: Number(stock?.currentStock || 0),
+  unit: stock?.unit || null,
+  cft: Number(stock?.cft || 0),
+  cubicMeter: Number(stock?.cubicMeter || 0),
+  pieces: (stock?.pieces || []).map((piece) => ({
+    pieceSizeId: piece.pieceSizeId,
+    width: piece.width,
+    height: piece.height,
+    inch: piece.inch,
+    count: Number(piece.count || 0),
+  })),
+});
+
+const recordOpeningStockTransferHistory = async ({
+  stockId,
+  movementType,
+  movementDirection,
+  quantity = 0,
+  unit,
+  pieces = [],
+  beforeStock,
+  referenceId,
+  userId,
+  transferDate,
+  remarks,
+  session,
+}) => {
+  const stock = await OpeningStock.findById(stockId).session(session);
+
+  if (!stock) {
+    throw createError("Opening stock not found while saving transfer history", 404);
+  }
+
+  stock.stockHistory.push({
+    date: transferDate || new Date(),
+    movementType,
+    movementDirection,
+    quantity: Number(quantity || 0),
+    ...(unit && { unit }),
+    pieces: (pieces || []).map((piece) => ({
+      pieceSizeId: piece.pieceSizeId,
+      count: Number(piece.count || 0),
+    })),
+    beforeStock,
+    afterStock: createOpeningStockSnapshot(stock),
+    referenceId,
+    referenceType: "StockTransfer",
+    updatedBy: userId,
+    remark: remarks || "Stock transfer",
+  });
+
+  await stock.save({ session });
+};
+
+// ==========================================
 // NORMAL STOCK UPDATE
 // direction: -1 = decrease
 // direction: +1 = increase
@@ -467,6 +527,46 @@ const getFinishedMaterialValuesObject = (values) => {
   );
 };
 
+const createStockSnapshot = (values) => ({
+  ...getFinishedMaterialValuesObject(values),
+});
+
+const recordFinishedMaterialTransferHistory = async ({
+  stockId,
+  movementType,
+  movementDirection,
+  values,
+  beforeStock,
+  referenceId,
+  userId,
+  transferDate,
+  remarks,
+  session,
+}) => {
+  const stock = await FinishedMaterialProductStock.findById(stockId).session(session);
+
+  if (!stock) {
+    throw createError("Finished material stock not found while saving history", 404);
+  }
+
+  const afterStock = createStockSnapshot(stock.values);
+
+  stock.stockHistory.push({
+    date: transferDate || new Date(),
+    movementType,
+    movementDirection,
+    values,
+    beforeStock,
+    afterStock,
+    referenceId,
+    referenceType: "StockTransfer",
+    updatedBy: userId,
+    remark: remarks || "Stock transfer",
+  });
+
+  await stock.save({ session });
+};
+
 const getFinishedMaterialStockRecords = async (
   categoryId,
   productId,
@@ -621,6 +721,8 @@ const createFinishedMaterialTransfers = async (data, userId, session) => {
       );
 
     const sourceValues = getFinishedMaterialValuesObject(sourceStock.values);
+    const sourceBeforeStock = createStockSnapshot(sourceStock.values);
+    const destinationBeforeStock = createStockSnapshot(destinationStock.values);
 
     for (const [field, amount] of Object.entries(values)) {
       const available = Number(sourceValues[field]) || 0;
@@ -657,13 +759,40 @@ const createFinishedMaterialTransfers = async (data, userId, session) => {
     });
 
     await transfer.save({ session });
+
+    await recordFinishedMaterialTransferHistory({
+      stockId: sourceStock._id,
+      movementType: "TRANSFER_OUT",
+      movementDirection: "REMOVE",
+      values,
+      beforeStock: sourceBeforeStock,
+      referenceId: transfer._id,
+      userId,
+      transferDate: parsedTransferDate,
+      remarks: remarks || `Transfer out - ${transfer._id}`,
+      session,
+    });
+
+    await recordFinishedMaterialTransferHistory({
+      stockId: destinationStock._id,
+      movementType: "TRANSFER_IN",
+      movementDirection: "ADD",
+      values,
+      beforeStock: destinationBeforeStock,
+      referenceId: transfer._id,
+      userId,
+      transferDate: parsedTransferDate,
+      remarks: remarks || `Transfer in - ${transfer._id}`,
+      session,
+    });
+
     createdTransfers.push(transfer);
   }
 
   return createdTransfers;
 };
 
-const updateFinishedMaterialTransfer = async (transfer, data, session) => {
+const updateFinishedMaterialTransfer = async (transfer, data, session, userId) => {
   if (
     data.categoryId &&
     String(data.categoryId) !== String(transfer.categoryId)
@@ -693,6 +822,11 @@ const updateFinishedMaterialTransfer = async (transfer, data, session) => {
       session
     );
 
+  const sourceBeforeStock = createStockSnapshot(sourceStock.values);
+  const destinationBeforeStock = createStockSnapshot(destinationStock.values);
+  const increasedTransferValues = {};
+  const decreasedTransferValues = {};
+
   const allFields = new Set([
     ...Object.keys(oldValues),
     ...Object.keys(newValues),
@@ -713,6 +847,12 @@ const updateFinishedMaterialTransfer = async (transfer, data, session) => {
       difference > 0 ? 1 : -1,
       session
     );
+
+    if (difference > 0) {
+      increasedTransferValues[field] = difference;
+    } else {
+      decreasedTransferValues[field] = Math.abs(difference);
+    }
   }
 
   transfer.values = newValues;
@@ -730,6 +870,67 @@ const updateFinishedMaterialTransfer = async (transfer, data, session) => {
   }
 
   await transfer.save({ session });
+
+  const transferDateForHistory = transfer.transferDate || new Date();
+
+  if (Object.keys(increasedTransferValues).length > 0) {
+    // Transfer quantity increased: source REMOVE, destination ADD.
+    await recordFinishedMaterialTransferHistory({
+      stockId: sourceStock._id,
+      movementType: "TRANSFER_OUT",
+      movementDirection: "REMOVE",
+      values: increasedTransferValues,
+      beforeStock: sourceBeforeStock,
+      referenceId: transfer._id,
+      userId,
+      transferDate: transferDateForHistory,
+      remarks: data.remarks || `Transfer increased - ${transfer._id}`,
+      session,
+    });
+
+    await recordFinishedMaterialTransferHistory({
+      stockId: destinationStock._id,
+      movementType: "TRANSFER_IN",
+      movementDirection: "ADD",
+      values: increasedTransferValues,
+      beforeStock: destinationBeforeStock,
+      referenceId: transfer._id,
+      userId,
+      transferDate: transferDateForHistory,
+      remarks: data.remarks || `Transfer increased - ${transfer._id}`,
+      session,
+    });
+  }
+
+  if (Object.keys(decreasedTransferValues).length > 0) {
+    // Transfer quantity decreased: source ADD, destination REMOVE.
+    await recordFinishedMaterialTransferHistory({
+      stockId: sourceStock._id,
+      movementType: "TRANSFER_OUT",
+      movementDirection: "ADD",
+      values: decreasedTransferValues,
+      beforeStock: sourceBeforeStock,
+      referenceId: transfer._id,
+      userId,
+      transferDate: transferDateForHistory,
+      remarks: data.remarks || `Transfer reduced - ${transfer._id}`,
+      session,
+    });
+
+    await recordFinishedMaterialTransferHistory({
+      stockId: destinationStock._id,
+      movementType: "TRANSFER_IN",
+      movementDirection: "REMOVE",
+      values: decreasedTransferValues,
+      beforeStock: destinationBeforeStock,
+      referenceId: transfer._id,
+      userId,
+      transferDate: transferDateForHistory,
+      remarks: data.remarks || `Transfer reduced - ${transfer._id}`,
+      session,
+    });
+  }
+
   return transfer;
 };
 
@@ -809,6 +1010,9 @@ const createStockTransfer = async (data, userId) => {
 
       const { sourceStock, destinationStock } =
         await getStockRecords(transferData, session);
+
+      const sourceBeforeStock = createOpeningStockSnapshot(sourceStock);
+      const destinationBeforeStock = createOpeningStockSnapshot(destinationStock);
 
       let transferQuantity;
       let normalizedPieces = [];
@@ -891,6 +1095,62 @@ const createStockTransfer = async (data, userId) => {
         });
 
         await transfer.save({ session });
+
+        const historyDate = parsedTransferDate || new Date();
+        if (isNewItem) {
+          await recordOpeningStockTransferHistory({
+            stockId: sourceStock._id,
+            movementType: "TRANSFER_OUT",
+            movementDirection: "REMOVE",
+            pieces: normalizedPieces,
+            beforeStock: sourceBeforeStock,
+            referenceId: transfer._id,
+            userId,
+            transferDate: historyDate,
+            remarks: remarks || `Transfer out - ${transfer._id}`,
+            session,
+          });
+          await recordOpeningStockTransferHistory({
+            stockId: destinationStock._id,
+            movementType: "TRANSFER_IN",
+            movementDirection: "ADD",
+            pieces: normalizedPieces,
+            beforeStock: destinationBeforeStock,
+            referenceId: transfer._id,
+            userId,
+            transferDate: historyDate,
+            remarks: remarks || `Transfer in - ${transfer._id}`,
+            session,
+          });
+        } else {
+          await recordOpeningStockTransferHistory({
+            stockId: sourceStock._id,
+            movementType: "TRANSFER_OUT",
+            movementDirection: "REMOVE",
+            quantity: transferQuantity,
+            unit,
+            beforeStock: sourceBeforeStock,
+            referenceId: transfer._id,
+            userId,
+            transferDate: historyDate,
+            remarks: remarks || `Transfer out - ${transfer._id}`,
+            session,
+          });
+          await recordOpeningStockTransferHistory({
+            stockId: destinationStock._id,
+            movementType: "TRANSFER_IN",
+            movementDirection: "ADD",
+            quantity: transferQuantity,
+            unit,
+            beforeStock: destinationBeforeStock,
+            referenceId: transfer._id,
+            userId,
+            transferDate: historyDate,
+            remarks: remarks || `Transfer in - ${transfer._id}`,
+            session,
+          });
+        }
+
         createdTransfer = transfer;
       } catch (error) {
         try {
@@ -1143,7 +1403,7 @@ const getStockTransfersByLocation = async (
 // UPDATE STOCK TRANSFER
 // ==========================================
 
-const updateStockTransfer = async (id, data) => {
+const updateStockTransfer = async (id, data, userId) => {
   const session = await mongoose.startSession();
   let updatedTransfer;
 
@@ -1151,6 +1411,10 @@ const updateStockTransfer = async (id, data) => {
     await session.withTransaction(async () => {
   if (!isValidId(id)) {
     throw createError("Invalid transfer ID");
+  }
+
+  if (!isValidId(userId)) {
+    throw createError("Invalid user ID");
   }
 
   const transfer = await StockTransfer.findById(id).session(session);
@@ -1164,7 +1428,8 @@ const updateStockTransfer = async (id, data) => {
     updatedTransfer = await updateFinishedMaterialTransfer(
       transfer,
       data,
-      session
+      session,
+      userId
     );
     return;
   }
@@ -1197,6 +1462,9 @@ const updateStockTransfer = async (id, data) => {
 
   const { sourceStock, destinationStock } =
     await getStockRecords(transfer, session);
+
+  const sourceBeforeStock = createOpeningStockSnapshot(sourceStock);
+  const destinationBeforeStock = createOpeningStockSnapshot(destinationStock);
 
   let oldQuantity = 0;
   let newQuantity = 0;
@@ -1376,6 +1644,110 @@ const updateStockTransfer = async (id, data) => {
 
     // Save transfer
     await transfer.save({ session });
+
+    const historyDate = transfer.transferDate || new Date();
+    if (isNewItem) {
+      const increasedPieces = pieceChanges
+        .filter((change) => change.transferDirection > 0)
+        .map((change) => ({
+          pieceSizeId: change.pieceSizeId,
+          count: change.count,
+        }));
+      const decreasedPieces = pieceChanges
+        .filter((change) => change.transferDirection < 0)
+        .map((change) => ({
+          pieceSizeId: change.pieceSizeId,
+          count: change.count,
+        }));
+
+      if (increasedPieces.length) {
+        await recordOpeningStockTransferHistory({
+          stockId: sourceStock._id,
+          movementType: "TRANSFER_OUT",
+          movementDirection: "REMOVE",
+          pieces: increasedPieces,
+          beforeStock: sourceBeforeStock,
+          referenceId: transfer._id,
+          userId,
+          transferDate: historyDate,
+          remarks: data.remarks || `Transfer increased - ${transfer._id}`,
+          session,
+        });
+        await recordOpeningStockTransferHistory({
+          stockId: destinationStock._id,
+          movementType: "TRANSFER_IN",
+          movementDirection: "ADD",
+          pieces: increasedPieces,
+          beforeStock: destinationBeforeStock,
+          referenceId: transfer._id,
+          userId,
+          transferDate: historyDate,
+          remarks: data.remarks || `Transfer increased - ${transfer._id}`,
+          session,
+        });
+      }
+
+      if (decreasedPieces.length) {
+        await recordOpeningStockTransferHistory({
+          stockId: sourceStock._id,
+          movementType: "TRANSFER_OUT",
+          movementDirection: "ADD",
+          pieces: decreasedPieces,
+          beforeStock: sourceBeforeStock,
+          referenceId: transfer._id,
+          userId,
+          transferDate: historyDate,
+          remarks: data.remarks || `Transfer reduced - ${transfer._id}`,
+          session,
+        });
+        await recordOpeningStockTransferHistory({
+          stockId: destinationStock._id,
+          movementType: "TRANSFER_IN",
+          movementDirection: "REMOVE",
+          pieces: decreasedPieces,
+          beforeStock: destinationBeforeStock,
+          referenceId: transfer._id,
+          userId,
+          transferDate: historyDate,
+          remarks: data.remarks || `Transfer reduced - ${transfer._id}`,
+          session,
+        });
+      }
+    } else {
+      const difference = newQuantity - oldQuantity;
+      if (difference !== 0) {
+        const quantity = Math.abs(difference);
+        const sourceDirection = difference > 0 ? "REMOVE" : "ADD";
+        const destinationDirection = difference > 0 ? "ADD" : "REMOVE";
+
+        await recordOpeningStockTransferHistory({
+          stockId: sourceStock._id,
+          movementType: "TRANSFER_OUT",
+          movementDirection: sourceDirection,
+          quantity,
+          unit: transfer.unit,
+          beforeStock: sourceBeforeStock,
+          referenceId: transfer._id,
+          userId,
+          transferDate: historyDate,
+          remarks: data.remarks || `Transfer updated - ${transfer._id}`,
+          session,
+        });
+        await recordOpeningStockTransferHistory({
+          stockId: destinationStock._id,
+          movementType: "TRANSFER_IN",
+          movementDirection: destinationDirection,
+          quantity,
+          unit: transfer.unit,
+          beforeStock: destinationBeforeStock,
+          referenceId: transfer._id,
+          userId,
+          transferDate: historyDate,
+          remarks: data.remarks || `Transfer updated - ${transfer._id}`,
+          session,
+        });
+      }
+    }
 
     updatedTransfer = transfer;
   } catch (error) {

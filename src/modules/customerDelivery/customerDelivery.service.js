@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const CustomerDelivery = require("./customerDelivery.model");
 const Tax = require("../tax/tax.model");
 const taxService = require("../tax/tax.service");
+
 const FinishedMaterialProductStock = require(
   "../finished-material-product-stock/finished-material-product-stock.model"
 );
@@ -48,14 +49,9 @@ const getCustomerDeliveryById = async (id) => {
   return delivery;
 };
 
-// =========================
-// UPDATE
-// =========================
-
 // =========================================
 // COMMON STOCK FIELD MAPPING
 // =========================================
-
 
 const normalizeStockField = (fieldName) => {
   const key = String(fieldName || "")
@@ -87,6 +83,21 @@ const normalizeStockField = (fieldName) => {
   return key;
 };
 
+// =========================================
+// GET STOCK VALUES AS OBJECT
+// =========================================
+
+const getStockValues = (stock) => {
+  if (stock.values instanceof Map) {
+    return Object.fromEntries(stock.values.entries());
+  }
+
+  return { ...(stock.values || {}) };
+};
+
+// =========================
+// UPDATE CUSTOMER DELIVERY
+// =========================
 
 const updateCustomerDelivery = async (id, data) => {
   const session = await mongoose.startSession();
@@ -129,6 +140,7 @@ const updateCustomerDelivery = async (id, data) => {
           const error = new Error(
             "Assigned location not found. Cannot update delivery stock."
           );
+
           error.statusCode = 400;
           throw error;
         }
@@ -292,11 +304,14 @@ const updateCustomerDelivery = async (id, data) => {
         }
 
         // =========================================
-        // STEP 3: UPDATE STOCK
+        // STEP 3: UPDATE STOCK + SAVE STOCK HISTORY
         // =========================================
 
         for (const [key, change] of stockChanges.entries()) {
           const stock = stockRecords.get(key);
+
+          // Capture stock before movement
+          const beforeStock = getStockValues(stock);
 
           const currentValue = Number(
             stock.values instanceof Map
@@ -310,12 +325,75 @@ const updateCustomerDelivery = async (id, data) => {
           // Positive difference = reduce stock
           // Negative difference = add stock back
 
+          if (nextValue < 0) {
+            const error = new Error(
+              `Insufficient stock for ${change.productName} - ${change.fieldName}.`
+            );
+
+            error.statusCode = 400;
+            throw error;
+          }
+
           if (stock.values instanceof Map) {
             stock.values.set(change.fieldKey, nextValue);
           } else {
             stock.values[change.fieldKey] = nextValue;
             stock.markModified("values");
           }
+
+          // Capture stock after movement
+          const afterStock = getStockValues(stock);
+
+          // =========================================
+          // DISPATCH / RETURN STOCK HISTORY
+          // =========================================
+
+          if (change.difference > 0) {
+            // Dispatch: Stock REMOVE
+
+            stock.stockHistory.push({
+              date: delivery.actualDeliveryDate || new Date(),
+
+              movementType: "DISPATCH",
+              movementDirection: "REMOVE",
+
+              values: {
+                [change.fieldKey]: change.difference,
+              },
+
+              beforeStock,
+              afterStock,
+
+              referenceId: delivery._id,
+              referenceType: "CustomerDelivery",
+
+              remark: `Dispatch - ${delivery.deliveryNo}`,
+            });
+          } else if (change.difference < 0) {
+            // Return: Stock ADD
+
+            stock.stockHistory.push({
+              date: delivery.actualDeliveryDate || new Date(),
+
+              movementType: "RETURN",
+              movementDirection: "ADD",
+
+              values: {
+                [change.fieldKey]: Math.abs(change.difference),
+              },
+
+              beforeStock,
+              afterStock,
+
+              referenceId: delivery._id,
+              referenceType: "CustomerDelivery",
+
+              remark: `Dispatch quantity reduced - ${delivery.deliveryNo}`,
+            });
+          }
+
+          stock.markModified("values");
+          stock.markModified("stockHistory");
 
           await stock.save({ session });
         }
@@ -543,7 +621,6 @@ const updateCustomerDelivery = async (id, data) => {
     await session.endSession();
   }
 };
-
 
 // =========================
 // EXPORTS

@@ -1,5 +1,83 @@
+
 const mongoose = require("mongoose");
 
+// Stock History Schema
+const stockHistorySchema = new mongoose.Schema(
+  {
+    date: {
+      type: Date,
+      required: true,
+    },
+
+    movementType: {
+      type: String,
+      enum: [
+        "OPENING_STOCK",
+        "PRODUCTION",
+        "PRODUCTION_EDIT", // New
+        "DISPATCH",
+        "RETURN",
+        "TRANSFER_IN",
+        "TRANSFER_OUT",
+        "ADJUSTMENT",
+      ],
+      required: true,
+    },
+
+    movementDirection: {
+      type: String,
+      enum: ["ADD", "REMOVE"],
+      required: true,
+    },
+
+    // Changed quantities
+    values: {
+      type: Map,
+      of: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+
+    // Stock before movement
+    beforeStock: {
+      type: Map,
+      of: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+
+    // Stock after movement
+    afterStock: {
+      type: Map,
+      of: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+
+    remark: {
+      type: String,
+      default: "",
+    },
+
+    referenceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
+
+    referenceType: {
+      type: String,
+      default: null,
+    },
+
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+// Overall Stock Schema
 const overallStockSchema = new mongoose.Schema(
   {
     categoryId: {
@@ -20,10 +98,17 @@ const overallStockSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Current Stock
     values: {
       type: Map,
       of: mongoose.Schema.Types.Mixed,
       default: {},
+    },
+
+    // Date-wise Stock History
+    stockHistory: {
+      type: [stockHistorySchema],
+      default: [],
     },
   },
   {
@@ -42,6 +127,12 @@ overallStockSchema.index(
     unique: true,
   }
 );
+
+// Date-wise history lookup
+overallStockSchema.index({
+  locationId: 1,
+  "stockHistory.date": 1,
+});
 
 module.exports = mongoose.model(
   "OverallStock",

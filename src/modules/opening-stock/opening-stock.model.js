@@ -1,4 +1,109 @@
+
 const mongoose = require("mongoose");
+
+// ==========================================
+// STOCK HISTORY SCHEMA
+// ==========================================
+
+const stockHistorySchema = new mongoose.Schema(
+  {
+    date: {
+      type: Date,
+      default: Date.now,
+      required: true,
+    },
+
+    movementType: {
+      type: String,
+      enum: [
+        "OPENING_STOCK",
+        "PURCHASE",
+        "CONSUMPTION",
+        "TRANSFER_IN",
+        "TRANSFER_OUT",
+        "PURCHASE_RETURN",
+        "CONSUMPTION_EDIT",
+        "PURCHASE_EDIT",
+        "CONSUMPTION_EDIT",
+        "ADJUSTMENT",
+      ],
+      required: true,
+    },
+
+    movementDirection: {
+      type: String,
+      enum: ["ADD", "REMOVE"],
+      required: true,
+    },
+
+    // Used Item / Nail / Consumable quantity
+    quantity: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+
+    unit: {
+      type: String,
+      enum: ["kg", "g", "pcs", "roll", "pkt"],
+    },
+
+    // New Item piece-wise movement
+    pieces: [
+      {
+        pieceSizeId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "PieceSize",
+        },
+
+        count: {
+          type: Number,
+          min: 0,
+          default: 0,
+        },
+      },
+    ],
+
+    // Before and After Stock
+    beforeStock: {
+      type: mongoose.Schema.Types.Mixed,
+      required: true,
+    },
+
+    afterStock: {
+      type: mongoose.Schema.Types.Mixed,
+      required: true,
+    },
+
+    referenceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
+
+    referenceType: {
+      type: String,
+      default: null,
+    },
+
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    remark: {
+      type: String,
+      default: "",
+    },
+  },
+  {
+    _id: true,
+  }
+);
+
+// ==========================================
+// OPENING STOCK SCHEMA
+// ==========================================
 
 const openingStockSchema = new mongoose.Schema(
   {
@@ -88,58 +193,26 @@ const openingStockSchema = new mongoose.Schema(
 
     unit: {
       type: String,
-      enum: ["kg", "g", "pcs",'roll','pkt'],
+      enum: ["kg", "g", "pcs", "roll", "pkt"],
     },
 
     // =========================
     // Stock History
     // =========================
 
-    stockHistory: [
-      {
-        oldStock: {
-          type: mongoose.Schema.Types.Mixed,
-          required: true,
-        },
-
-        newStock: {
-          type: mongoose.Schema.Types.Mixed,
-          required: true,
-        },
-
-        changedQuantity: {
-          type: Number,
-          required: true,
-        },
-
-        operation: {
-          type: String,
-          enum: ["PURCHASE_IN", "PURCHASE_UPDATE", "PURCHASE_OUT"],
-          required: true,
-        },
-
-        referenceId: {
-          type: mongoose.Schema.Types.ObjectId,
-          required: true,
-        },
-
-        changedBy: {
-          type: mongoose.Schema.Types.ObjectId,
-          ref: "User",
-          required: true,
-        },
-
-        changedAt: {
-          type: Date,
-          default: Date.now,
-        },
-      },
-    ],
+    stockHistory: {
+      type: [stockHistorySchema],
+      default: [],
+    },
   },
   {
     timestamps: true,
   }
 );
+
+// ==========================================
+// INDEX
+// ==========================================
 
 openingStockSchema.index(
   {

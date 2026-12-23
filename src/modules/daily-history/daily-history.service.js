@@ -1068,6 +1068,7 @@ const updateDailyHistory = async (
   }
 };
 
+
 const updateProduction = async (
   dailyHistoryId,
   data,
@@ -1082,12 +1083,8 @@ const updateProduction = async (
     await DailyHistory.findById(dailyHistoryId).session(session);
 
   if (!dailyHistory) {
-    const error = new Error(
-      "Daily history not found"
-    );
-
+    const error = new Error("Daily history not found");
     error.statusCode = 404;
-
     throw error;
   }
 
@@ -1117,7 +1114,6 @@ const updateProduction = async (
     );
 
     error.statusCode = 400;
-
     throw error;
   }
 
@@ -1136,7 +1132,6 @@ const updateProduction = async (
       );
 
       error.statusCode = 400;
-
       throw error;
     }
   }
@@ -1153,12 +1148,8 @@ const updateProduction = async (
     );
 
   if (!productionLocation) {
-    const error = new Error(
-      "Production location not found"
-    );
-
+    const error = new Error("Production location not found");
     error.statusCode = 404;
-
     throw error;
   }
 
@@ -1174,12 +1165,8 @@ const updateProduction = async (
     );
 
   if (!productionCategory) {
-    const error = new Error(
-      "Production category not found"
-    );
-
+    const error = new Error("Production category not found");
     error.statusCode = 404;
-
     throw error;
   }
 
@@ -1195,12 +1182,8 @@ const updateProduction = async (
     );
 
   if (!productionProduct) {
-    const error = new Error(
-      "Production product not found"
-    );
-
+    const error = new Error("Production product not found");
     error.statusCode = 404;
-
     throw error;
   }
 
@@ -1221,7 +1204,6 @@ const updateProduction = async (
     );
 
     error.statusCode = 404;
-
     throw error;
   }
 
@@ -1250,19 +1232,13 @@ const updateProduction = async (
     const productionUpdate =
       dailyHistory.updates.create({
         type: "production",
-
         locationId,
-
         updatedBy: userId,
-
         updatedAt: now,
-
         data: newData,
       });
 
-    dailyHistory.updates.push(
-      productionUpdate
-    );
+    dailyHistory.updates.push(productionUpdate);
 
     // --------------------------------
     // STEP 10A: Create audit history
@@ -1270,23 +1246,22 @@ const updateProduction = async (
 
     dailyHistory.updatesHistory.push({
       type: "production",
-
       action: "created",
-
       updateId: productionUpdate._id,
-
       locationId,
-
       updatedBy: userId,
-
       updatedAt: now,
-
       newData,
     });
 
     // --------------------------------
     // STEP 11A: Update stock
     // --------------------------------
+
+    // NEW: Capture stock before production
+    const beforeStock = Object.fromEntries(
+      stock.values.entries()
+    );
 
     for (const [key, value] of Object.entries(values)) {
       const currentValue =
@@ -1297,6 +1272,25 @@ const updateProduction = async (
         currentValue + value
       );
     }
+
+    // NEW: Capture stock after production
+    const afterStock = Object.fromEntries(
+      stock.values.entries()
+    );
+
+    // NEW: Save production stock history
+    stock.stockHistory.push({
+      date: dailyHistory.date || new Date(),
+      movementType: "PRODUCTION",
+      movementDirection: "ADD",
+      values: { ...values },
+      beforeStock,
+      afterStock,
+      referenceId: productionUpdate._id,
+      referenceType: "DailyHistory",
+      updatedBy: userId,
+      remark: remark || "Production added",
+    });
   }
 
   // ================================================
@@ -1322,7 +1316,6 @@ const updateProduction = async (
       );
 
       error.statusCode = 404;
-
       throw error;
     }
 
@@ -1339,7 +1332,6 @@ const updateProduction = async (
       );
 
       error.statusCode = 400;
-
       throw error;
     }
 
@@ -1356,7 +1348,6 @@ const updateProduction = async (
       );
 
       error.statusCode = 400;
-
       throw error;
     }
 
@@ -1373,7 +1364,6 @@ const updateProduction = async (
       );
 
       error.statusCode = 400;
-
       throw error;
     }
 
@@ -1396,6 +1386,17 @@ const updateProduction = async (
       ...Object.keys(oldValues),
       ...Object.keys(values),
     ]);
+
+    // --------------------------------
+    // NEW: Capture stock before edit
+    // --------------------------------
+
+    const beforeStock = Object.fromEntries(
+      stock.values.entries()
+    );
+
+    const addedValues = {};
+    const removedValues = {};
 
     // --------------------------------
     // STEP 14B: Update stock using difference
@@ -1431,7 +1432,6 @@ const updateProduction = async (
         );
 
         error.statusCode = 400;
-
         throw error;
       }
 
@@ -1439,7 +1439,22 @@ const updateProduction = async (
         key,
         updatedStockValue
       );
+
+      // NEW: Track production difference
+      if (difference > 0) {
+        addedValues[key] = difference;
+      } else {
+        removedValues[key] = Math.abs(difference);
+      }
     }
+
+    // --------------------------------
+    // NEW: Capture stock after edit
+    // --------------------------------
+
+    const afterStock = Object.fromEntries(
+      stock.values.entries()
+    );
 
     // --------------------------------
     // STEP 15B: Prepare new data
@@ -1458,14 +1473,11 @@ const updateProduction = async (
     // STEP 16B: Update current record
     // --------------------------------
 
-    productionUpdate.data =
-      newData;
+    productionUpdate.data = newData;
 
-    productionUpdate.updatedBy =
-      userId;
+    productionUpdate.updatedBy = userId;
 
-    productionUpdate.updatedAt =
-      now;
+    productionUpdate.updatedAt = now;
 
     // --------------------------------
     // STEP 17B: Create audit history
@@ -1473,21 +1485,50 @@ const updateProduction = async (
 
     dailyHistory.updatesHistory.push({
       type: "production",
-
       action: "updated",
-
       updateId: productionUpdate._id,
-
       locationId,
-
       updatedBy: userId,
-
       updatedAt: now,
-
       oldData,
-
       newData,
     });
+
+    // --------------------------------
+    // NEW: STEP 17C: Production Edit History
+    // --------------------------------
+
+    // Production quantity increased
+    if (Object.keys(addedValues).length > 0) {
+      stock.stockHistory.push({
+        date: dailyHistory.date || new Date(),
+        movementType: "PRODUCTION_EDIT",
+        movementDirection: "ADD",
+        values: addedValues,
+        beforeStock,
+        afterStock,
+        referenceId: productionUpdate._id,
+        referenceType: "DailyHistory",
+        updatedBy: userId,
+        remark: "Production increased during edit",
+      });
+    }
+
+    // Production quantity decreased
+    if (Object.keys(removedValues).length > 0) {
+      stock.stockHistory.push({
+        date: dailyHistory.date || new Date(),
+        movementType: "PRODUCTION_EDIT",
+        movementDirection: "REMOVE",
+        values: removedValues,
+        beforeStock,
+        afterStock,
+        referenceId: productionUpdate._id,
+        referenceType: "DailyHistory",
+        updatedBy: userId,
+        remark: "Production decreased during edit",
+      });
+    }
   }
 
   // ================================================
@@ -1502,9 +1543,7 @@ const updateProduction = async (
   const effectiveValues = {};
 
   for (const update of dailyHistory.updates) {
-    if (
-      update.type !== "production"
-    ) {
+    if (update.type !== "production") {
       continue;
     }
 
@@ -1554,26 +1593,24 @@ const updateProduction = async (
   // STEP 19: Update current production
   // --------------------------------
 
-  productionProduct.values =
-    effectiveValues;
+  productionProduct.values = effectiveValues;
 
   // --------------------------------
   // STEP 20: Save DailyHistory
   // --------------------------------
 
-  dailyHistory.markModified(
-    "updates"
-  );
+  dailyHistory.markModified("updates");
 
-  dailyHistory.markModified(
-    "updatesHistory"
-  );
+  dailyHistory.markModified("updatesHistory");
 
   await dailyHistory.save({ session });
 
   // --------------------------------
   // STEP 21: Save stock
   // --------------------------------
+
+  stock.markModified("values");
+  stock.markModified("stockHistory");
 
   await stock.save({ session });
 
@@ -1587,6 +1624,7 @@ const updateProduction = async (
     stock,
   };
 };
+
 const updateConsumption = async (
   dailyHistoryId,
   data,
@@ -1686,6 +1724,26 @@ const updateConsumption = async (
     error.statusCode = 404;
     throw error;
   }
+
+  // ==================================================
+  // STOCK HISTORY SNAPSHOT (NEW REQUIREMENT ONLY)
+  // ==================================================
+
+  const getConsumptionStockSnapshot = (stock) => ({
+    quantity: Number(stock.currentStock || 0),
+    unit: stock.unit || null,
+    cft: Number(stock.cft || 0),
+    cubicMeter: Number(stock.cubicMeter || 0),
+    pieces: (stock.pieces || []).map((piece) => ({
+      pieceSizeId: piece.pieceSizeId,
+      count: Number(piece.count || 0),
+    })),
+  });
+
+  const beforeStockSnapshot =
+    getConsumptionStockSnapshot(openingStock);
+
+  let oldConsumptionData = null;
 
   // ==================================================
   // CREATE NEW CONSUMPTION
@@ -1956,6 +2014,9 @@ const updateConsumption = async (
             )
           )
         : {};
+
+    // Keep old consumption values for stock history comparison.
+    oldConsumptionData = oldData;
 
     // ------------------------------------------------
     // RESTORE OLD QUANTITY STOCK
@@ -2242,6 +2303,144 @@ const updateConsumption = async (
   }
 
   // ==================================================
+  // OPENING STOCK HISTORY - CONSUMPTION
+  // ==================================================
+
+  const afterStockSnapshot =
+    getConsumptionStockSnapshot(openingStock);
+
+  const toNumber = (value) => Number(value || 0);
+
+  const oldData = oldConsumptionData || {};
+
+  // New consumption compares against zero.
+  const oldQuantity = toNumber(oldData.quantity);
+  const newQuantity = toNumber(quantity);
+  const oldCft = toNumber(oldData.cft);
+  const newCft = toNumber(cft);
+  const oldCubicMeter = toNumber(oldData.cubicMeter);
+  const newCubicMeter = toNumber(cubicMeter);
+
+  // Positive difference means more consumption (REMOVE).
+  // Negative difference means less consumption (ADD back).
+  const quantityDifference = newQuantity - oldQuantity;
+  const cftDifference = newCft - oldCft;
+  const cubicMeterDifference = newCubicMeter - oldCubicMeter;
+
+  const oldPieceMap = new Map(
+    (oldData.pieces || []).map((piece) => [
+      String(piece.pieceSizeId),
+      toNumber(piece.count),
+    ])
+  );
+
+  const newPieceMap = new Map(
+    (pieces || []).map((piece) => [
+      String(piece.pieceSizeId),
+      toNumber(piece.count),
+    ])
+  );
+
+  const addMovement = {
+    quantity: quantityDifference < 0
+      ? Math.abs(quantityDifference)
+      : 0,
+    cft: cftDifference < 0
+      ? Math.abs(cftDifference)
+      : 0,
+    cubicMeter: cubicMeterDifference < 0
+      ? Math.abs(cubicMeterDifference)
+      : 0,
+    pieces: [],
+  };
+
+  const removeMovement = {
+    quantity: quantityDifference > 0
+      ? quantityDifference
+      : 0,
+    cft: cftDifference > 0
+      ? cftDifference
+      : 0,
+    cubicMeter: cubicMeterDifference > 0
+      ? cubicMeterDifference
+      : 0,
+    pieces: [],
+  };
+
+  for (const pieceSizeId of new Set([
+    ...oldPieceMap.keys(),
+    ...newPieceMap.keys(),
+  ])) {
+    const difference =
+      (newPieceMap.get(pieceSizeId) || 0) -
+      (oldPieceMap.get(pieceSizeId) || 0);
+
+    if (difference < 0) {
+      addMovement.pieces.push({
+        pieceSizeId,
+        count: Math.abs(difference),
+      });
+    } else if (difference > 0) {
+      removeMovement.pieces.push({
+        pieceSizeId,
+        count: difference,
+      });
+    }
+  }
+
+  const hasMovement = (movement) =>
+    movement.quantity > 0 ||
+    movement.cft > 0 ||
+    movement.cubicMeter > 0 ||
+    movement.pieces.length > 0;
+
+  const consumptionUpdateId = updateId
+    ? updateId
+    : dailyHistory.updates[
+        dailyHistory.updates.length - 1
+      ]?._id;
+
+  const historyBase = {
+    date: new Date(),
+    referenceId: consumptionUpdateId,
+    referenceType: "DailyHistory",
+    updatedBy: userId || null,
+    beforeStock: beforeStockSnapshot,
+    afterStock: afterStockSnapshot,
+    unit: unit || oldData.unit || openingStock.unit || undefined,
+  };
+
+  if (hasMovement(addMovement)) {
+    openingStock.stockHistory.push({
+      ...historyBase,
+      movementType: updateId
+        ? "CONSUMPTION_EDIT"
+        : "CONSUMPTION",
+      movementDirection: "ADD",
+      quantity: addMovement.quantity,
+      pieces: addMovement.pieces,
+      remark:
+        remark ||
+        `Consumption reduced; stock returned (CFT: ${addMovement.cft}, Cubic Meter: ${addMovement.cubicMeter})`,
+    });
+  }
+
+  if (hasMovement(removeMovement)) {
+    openingStock.stockHistory.push({
+      ...historyBase,
+      movementType: updateId
+        ? "CONSUMPTION_EDIT"
+        : "CONSUMPTION",
+      movementDirection: "REMOVE",
+      quantity: removeMovement.quantity,
+      pieces: removeMovement.pieces,
+      remark:
+        remark ||
+        `Consumption added/increased; stock deducted (CFT: ${removeMovement.cft}, Cubic Meter: ${removeMovement.cubicMeter})`,
+    });
+  }
+
+  // ==================================================
   // RECALCULATE DAILY HISTORY CONSUMPTION
   // ==================================================
 
@@ -2516,6 +2715,8 @@ const updateConsumption = async (
   // ==================================================
   // SAVE
   // ==================================================
+
+  openingStock.markModified("stockHistory");
 
   await openingStock.save({ session });
 

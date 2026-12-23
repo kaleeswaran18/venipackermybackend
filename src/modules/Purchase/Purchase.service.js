@@ -715,13 +715,21 @@ const createPurchase = async (data, userId) => {
         );
 
         openingStock.stockHistory.push({
-          oldStock,
-          newStock,
-          changedQuantity,
-          operation: "PURCHASE_IN",
+          date: new Date(),
+          movementType: "PURCHASE",
+          movementDirection: "ADD",
+          quantity: changedQuantity,
+          unit: item.unit || openingStock.unit || undefined,
+          pieces: (item.pieces || []).map((piece) => ({
+            pieceSizeId: piece.pieceSizeId,
+            count: Number(piece.count || 0),
+          })),
+          beforeStock: oldStock,
+          afterStock: newStock,
           referenceId: purchase._id,
-          changedBy: userId,
-          changedAt: new Date(),
+          referenceType: "Purchase",
+          updatedBy: userId || null,
+          remark: `Purchase ${purchase.purchaseNo} stock added`,
         });
 
         await openingStock.save({ session });
@@ -1491,13 +1499,28 @@ for (const row of newStockItems) {
           const newStock = getOpeningStockSnapshot(openingStock);
 
           openingStock.stockHistory.push({
-            oldStock,
-            newStock,
-            changedQuantity: Number(row.quantity || row.cft || 0),
-            operation: "PURCHASE_UPDATE",
+            date: new Date(),
+            movementType: "PURCHASE_EDIT",
+            movementDirection: "REMOVE",
+            quantity: Number(
+              row.quantity ??
+              row.cft ??
+              (row.pieces || []).reduce(
+                (sum, piece) => sum + Number(piece.count || 0),
+                0
+              )
+            ),
+            unit: row.unit || openingStock.unit || undefined,
+            pieces: (row.pieces || []).map((piece) => ({
+              pieceSizeId: piece.pieceSizeId,
+              count: Number(piece.count || 0),
+            })),
+            beforeStock: oldStock,
+            afterStock: newStock,
             referenceId: purchase._id,
-            changedBy: userId,
-            changedAt: new Date(),
+            referenceType: "Purchase",
+            updatedBy: userId || null,
+            remark: `Purchase ${purchase.purchaseNo} old stock reversed`,
           });
         }
 
@@ -1519,13 +1542,28 @@ for (const row of newStockItems) {
           const newStock = getOpeningStockSnapshot(openingStock);
 
           openingStock.stockHistory.push({
-            oldStock,
-            newStock,
-            changedQuantity: Number(row.quantity || row.cft || 0),
-            operation: "PURCHASE_UPDATE",
+            date: new Date(),
+            movementType: "PURCHASE_EDIT",
+            movementDirection: "ADD",
+            quantity: Number(
+              row.quantity ??
+              row.cft ??
+              (row.pieces || []).reduce(
+                (sum, piece) => sum + Number(piece.count || 0),
+                0
+              )
+            ),
+            unit: row.unit || openingStock.unit || undefined,
+            pieces: (row.pieces || []).map((piece) => ({
+              pieceSizeId: piece.pieceSizeId,
+              count: Number(piece.count || 0),
+            })),
+            beforeStock: oldStock,
+            afterStock: newStock,
             referenceId: purchase._id,
-            changedBy: userId,
-            changedAt: new Date(),
+            referenceType: "Purchase",
+            updatedBy: userId || null,
+            remark: `Purchase ${purchase.purchaseNo} updated stock added`,
           });
         }
 

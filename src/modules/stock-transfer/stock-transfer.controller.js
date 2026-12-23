@@ -1,3 +1,4 @@
+
 const stockTransferService = require("./stock-transfer.service");
 
 // ==========================================
@@ -19,7 +20,6 @@ const createStockTransfer = async (req, res, next) => {
       userId
     );
 
-    // Finished Material can return multiple transfer records.
     const isMultiple = Array.isArray(transfer);
 
     return res.status(201).json({
@@ -83,9 +83,19 @@ const updateStockTransfer = async (req, res, next) => {
   try {
     const { id } = req.params;
 
+    const userId = req.user?.userId || req.user?._id;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authenticated user ID not found",
+      });
+    }
+
     const transfer = await stockTransferService.updateStockTransfer(
       id,
-      req.body
+      req.body,
+      userId
     );
 
     return res.status(200).json({
